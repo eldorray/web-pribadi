@@ -6,6 +6,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 class ChatMessage extends Model
@@ -40,6 +41,12 @@ class ChatMessage extends Model
     public function conversation(): BelongsTo
     {
         return $this->belongsTo(ChatConversation::class, 'chat_conversation_id');
+    }
+
+    /** @return HasMany<ChatMemory, $this> */
+    public function memories(): HasMany
+    {
+        return $this->hasMany(ChatMemory::class);
     }
 
     /**

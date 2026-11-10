@@ -250,7 +250,7 @@ class ChatPageTest extends TestCase
             ->call('send');
 
         Http::assertSent(function (Request $request) {
-            $messages = $request->data()['messages'] ?? [];
+            $messages = $this->turns($request->data()['messages'] ?? []);
             $first = $messages[0]['content'] ?? '';
 
             return is_string($first)
@@ -534,6 +534,12 @@ class ChatPageTest extends TestCase
         $this->assertSame('PNGDATA', $response->streamedContent());
     }
 
+    /** The conversation turns of one request, without the system message in front of them. */
+    private function turns(array $messages): array
+    {
+        return array_values(array_filter($messages, fn (array $message): bool => $message['role'] !== 'system'));
+    }
+
     /** All JSON bodies the fake provider received at /chat/completions. */
     private function chatBodies(): array
     {
@@ -667,7 +673,7 @@ class ChatPageTest extends TestCase
 
         $this->chatPage()->set('conversationId', $conversation->id)->call('retry', $error->id);
 
-        $this->assertCount(3, $this->chatBodies()[0]['messages']);
+        $this->assertCount(3, $this->turns($this->chatBodies()[0]['messages']));
     }
 
     #[Test]
@@ -688,7 +694,7 @@ class ChatPageTest extends TestCase
             ->set('prompt', 'bab 2 tentang apa?')
             ->call('send');
 
-        $messages = $this->chatBodies()[0]['messages'];
+        $messages = $this->turns($this->chatBodies()[0]['messages']);
 
         $this->assertCount(3, $messages);
         $this->assertStringContainsString('buku.pdf', $messages[0]['content']);
@@ -708,7 +714,7 @@ class ChatPageTest extends TestCase
             ->set('prompt', 'lanjut')
             ->call('send');
 
-        $messages = $this->chatBodies()[0]['messages'];
+        $messages = $this->turns($this->chatBodies()[0]['messages']);
 
         $this->assertCount(1, $messages);
         $this->assertSame('lanjut', $messages[0]['content']);

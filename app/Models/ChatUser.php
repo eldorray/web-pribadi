@@ -16,14 +16,27 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class ChatUser extends Model
 {
-    protected $fillable = ['name', 'pin'];
+    protected $fillable = ['name', 'pin', 'instructions', 'summaries_enabled'];
+
+    protected $attributes = ['summaries_enabled' => true];
 
     protected $hidden = ['pin'];
+
+    protected function casts(): array
+    {
+        return ['summaries_enabled' => 'boolean'];
+    }
 
     /** @return HasMany<ChatConversation, $this> */
     public function conversations(): HasMany
     {
         return $this->hasMany(ChatConversation::class);
+    }
+
+    /** @return HasMany<ChatMemory, $this> */
+    public function memories(): HasMany
+    {
+        return $this->hasMany(ChatMemory::class);
     }
 
     /** @return HasMany<GradingRubric, $this> */

@@ -12,6 +12,7 @@ use App\Services\AiClient;
 use App\Services\AiException;
 use App\Services\AttachmentExtractor;
 use App\Services\ChatFiles;
+use App\Services\ChatRecall;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -122,6 +123,8 @@ class Page extends Component
 
         $conversation = $this->conversation();
         $isNew = $conversation->wasRecentlyCreated;
+        // Not $isNew: a chat opened by "Lanjutkan di chat baru" exists before its first message.
+        $opening = ! $conversation->messages()->exists();
 
         $conversation->messages()->create([
             'role' => 'user',
@@ -143,6 +146,10 @@ class Page extends Component
 
         if ($isNew) {
             $this->dispatch('chat-conversation', id: $conversation->getKey());
+        }
+
+        if ($opening && ! $this->imageMode) {
+            (new ChatRecall)->refreshSummaries($this->chatUser(), $conversation);
         }
 
         $this->respond($conversation, $model);
@@ -250,6 +257,51 @@ class Page extends Component
         $this->ownedConversation($id)->update(['title' => Str::limit($title, 50, '')]);
     }
 
+    /**
+     * Start a new chat that knows this one in detail. Long chats get slow and
+     * costly, and the short summary every chat receives is too thin to resume from.
+     */
+    public function continueInNewChat(): void
+    {
+        if ($this->conversationId === null) {
+            return;
+        }
+
+        $source = $this->ownedConversation($this->conversationId);
+
+        if (! $source->messages()->exists()) {
+            return;
+        }
+
+        @set_time_limit(180);
+
+        try {
+            $context = (new ChatRecall)->summarize($source, detailed: true);
+        } catch (AiException $e) {
+            $this->addError('prompt', $e->getMessage());
+
+            return;
+        }
+
+        if ($context === null) {
+            $this->addError('prompt', 'Ringkasan tidak bisa dibuat. Coba lagi, atau periksa model chat di admin.');
+
+            return;
+        }
+
+        $next = $this->chatUser()->conversations()->create([
+            'title' => Str::limit('Lanjutan: '.$source->title, 50, ''),
+            'context' => $context,
+        ]);
+
+        $this->redirect(route('chat', ['conversation' => $next->getKey()]), navigate: true);
+    }
+
+    public function forgetMemory(int $id): void
+    {
+        $this->chatUser()->memories()->findOrFail($id)->delete();
+    }
+
     public function deleteConversation(int $id): void
     {
         $conversation = $this->ownedConversation($id);
@@ -269,7 +321,7 @@ class Page extends Component
     {
         $chatUser = $this->chatUser();
         $conversation = $this->conversationId !== null
-            ? $chatUser->conversations()->with('messages')->find($this->conversationId)
+            ? $chatUser->conversations()->with('messages.memories')->find($this->conversationId)
             : null;
 
         $selected = $this->selectedModel();
@@ -364,11 +416,19 @@ class Page extends Component
 
         $streaming = AiClient::streamingEnabled();
 
-        $onDelta = function (string $chunk) use ($streaming): void {
-            if ($streaming) {
+        $held = '';
+
+        $onDelta = function (string $chunk) use ($streaming, &$held): void {
+            if (! $streaming) {
+                return;
+            }
+
+            $shown = ChatRecall::streamable($held, $chunk);
+
+            if ($shown !== '') {
                 // Livewire inserts this as HTML. Model output is untrusted, and
                 // the saved message is sanitised only once it is complete.
-                $this->stream(e($chunk), el: '#chat-stream');
+                $this->stream(e($shown), el: '#chat-stream');
             }
         };
 
@@ -388,19 +448,25 @@ class Page extends Component
             Cache::forget($chatUser->stopCacheKey());
         }
 
-        $content = trim($result['content']);
+        ['content' => $content, 'facts' => $facts] = ChatRecall::extract($result['content']);
 
         if (! $this->conversationStillExists($conversation)) {
             return;
         }
 
-        $conversation->messages()->create([
+        $answer = $conversation->messages()->create([
             'role' => 'assistant',
-            'content' => $content === '' ? '(Tidak ada jawaban)' : $result['content'],
+            'content' => match (true) {
+                trim($content) !== '' => $content,
+                $facts !== [] => 'Baik, saya ingat.',
+                default => '(Tidak ada jawaban)',
+            },
             'model' => $model->model_id,
             'effort' => $model->supports_effort ? $this->effort : null,
             'is_truncated' => $result['truncated'],
         ]);
+
+        (new ChatRecall)->remember($chatUser, $answer, $facts);
 
         $conversation->touch();
     }
@@ -538,6 +604,12 @@ class Page extends Component
         while (count($out) > 1 && $out[0]['role'] === 'assistant') {
             array_shift($out);
         }
+
+        // After trimming, so the instructions and memories are never what gets dropped.
+        array_unshift($out, [
+            'role' => 'system',
+            'content' => (new ChatRecall)->systemPrompt($this->chatUser(), $conversation),
+        ]);
 
         return array_values($out);
     }

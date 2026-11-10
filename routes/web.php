@@ -17,6 +17,7 @@ use App\Livewire\Admin\Settings\General;
 use App\Livewire\Admin\Settings\SocialLinks;
 use App\Livewire\Chat\Grading\BatchPage;
 use App\Livewire\Chat\Grading\Index as GradingIndex;
+use App\Livewire\Chat\Memory;
 use App\Livewire\Chat\Page;
 use Illuminate\Support\Facades\Route;
 
@@ -37,6 +38,7 @@ Route::prefix('chat')->group(function () {
 
     Route::middleware(ChatPin::class)->group(function () {
         Route::post('/stop', ChatStopController::class)->name('chat.stop');
+        Route::get('/memori', Memory::class)->name('chat.memory');
         Route::get('/penilaian', GradingIndex::class)->name('chat.grading');
         Route::get('/penilaian/{batch}', BatchPage::class)->name('chat.grading.batch')->whereNumber('batch');
         Route::post('/penilaian/{batch}/items', [GradingUploadController::class, 'store'])->name('chat.grading.items.store')->whereNumber('batch');

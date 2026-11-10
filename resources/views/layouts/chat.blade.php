@@ -48,6 +48,13 @@
         }
     </script>
 
+    {{-- ponytail: the reading serif comes from Google Fonts, as in the admin layout; Georgia covers
+         a failed load. Self-host it in public/fonts if the extra connection ever matters. --}}
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" />
+
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>

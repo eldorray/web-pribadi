@@ -10,7 +10,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ChatConversation extends Model
 {
-    protected $fillable = ['chat_user_id', 'title'];
+    protected $fillable = ['chat_user_id', 'title', 'summary', 'summarized_message_id', 'summary_excluded', 'context'];
+
+    protected $attributes = ['summary_excluded' => false];
+
+    protected function casts(): array
+    {
+        return ['summary_excluded' => 'boolean'];
+    }
 
     /** @return BelongsTo<ChatUser, $this> */
     public function chatUser(): BelongsTo

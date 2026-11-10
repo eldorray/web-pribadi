@@ -69,6 +69,24 @@
                     <p class="text-xs mt-1.5" style="color: var(--color-ink-5);">Matikan jika hosting mem-buffer
                         respons.</p>
                 </div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-widest mb-2"
+                        style="color: var(--color-ink-4);">Model ringkasan memori</label>
+                    <select wire:model="summaryModel"
+                        class="w-full px-4 py-2.5 rounded-lg border text-sm"
+                        style="border-color: var(--color-line); background: var(--color-card-soft);">
+                        <option value="">Ikuti model chat default</option>
+                        @foreach ($summaryModels as $model)
+                            <option value="{{ $model->model_id }}" wire:key="summary-model-{{ $model->id }}">{{ $model->label }}</option>
+                        @endforeach
+                    </select>
+                    <p class="text-xs mt-1.5" style="color: var(--color-ink-5);">Dipakai untuk meringkas percakapan lama saat
+                        chat baru dimulai. Model yang murah dan cepat sudah cukup.</p>
+                    @error('summaryModel')
+                        <p class="text-xs mt-1.5" style="color: var(--color-error);">{{ $message }}</p>
+                    @enderror
+                </div>
             </div>
 
             <div class="flex flex-wrap items-center gap-3">

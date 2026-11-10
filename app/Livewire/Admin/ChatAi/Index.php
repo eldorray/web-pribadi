@@ -12,6 +12,7 @@ use App\Services\AiException;
 use App\Services\ChatFiles;
 use App\Services\GradingFiles;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 /**
@@ -27,6 +28,8 @@ class Index extends Component
     public string $apiKey = '';
 
     public string $imageMode = 'images';
+
+    public string $summaryModel = '';
 
     public bool $streaming = true;
 
@@ -49,6 +52,7 @@ class Index extends Component
     {
         $this->baseUrl = AiClient::baseUrl();
         $this->imageMode = AiClient::imageMode();
+        $this->summaryModel = (string) SiteSetting::get('ai_summary_model', '');
         $this->streaming = AiClient::streamingEnabled();
         $this->apiKey = '';
     }
@@ -60,15 +64,18 @@ class Index extends Component
             'apiKey' => ['nullable', 'string', 'max:255'],
             'imageMode' => ['required', 'in:images,chat'],
             'streaming' => ['boolean'],
+            'summaryModel' => ['nullable', Rule::in(AiModel::chat()->pluck('model_id')->all())],
         ], [
             'baseUrl.required' => 'Base URL wajib diisi.',
             'baseUrl.url' => 'Base URL harus berupa URL yang valid.',
             'imageMode.in' => 'Mode gambar tidak dikenal.',
+            'summaryModel.in' => 'Pilih model chat yang aktif.',
         ]);
 
         SiteSetting::set('ai_base_url', rtrim($this->baseUrl, '/'), 'text', 'ai');
         SiteSetting::set('ai_image_mode', $this->imageMode, 'text', 'ai');
         SiteSetting::set('ai_streaming', $this->streaming ? '1' : '0', 'text', 'ai');
+        SiteSetting::set('ai_summary_model', $this->summaryModel, 'text', 'ai');
 
         // An empty field means "keep the key that is already stored".
         if (trim($this->apiKey) !== '') {
@@ -255,6 +262,7 @@ class Index extends Component
             'imageModels' => AiModel::where('is_image', true)->orderBy('label')->get(),
             'transcribeModels' => AiModel::where('is_image', false)->where('is_transcribe', true)->orderBy('label')->get(),
             'chatUsers' => ChatUser::orderBy('name')->get(),
+            'summaryModels' => AiModel::chat()->orderBy('label')->get(),
             'hasApiKey' => AiClient::hasApiKey(),
         ])->layout('layouts.admin', ['pageTitle' => 'Chat AI']);
     }

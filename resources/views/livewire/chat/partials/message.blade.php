@@ -84,6 +84,14 @@
                     {!! $message->html() !!}
                 </div>
 
+                @foreach ($message->memories as $memory)
+                    <p class="chat-save-rubric" wire:key="memory-{{ $memory->id }}">
+                        <x-icon name="psychology" :size="14" />
+                        Disimpan ke memori: {{ $memory->content }}
+                        <button type="button" class="chat-grading__link" wire:click="forgetMemory({{ $memory->id }})">Batal</button>
+                    </p>
+                @endforeach
+
                 <a href="{{ route('chat.grading', ['dari_pesan' => $message->id]) }}" wire:navigate class="chat-save-rubric">
                     <x-icon name="grading" :size="14" /> Simpan sebagai rubrik
                 </a>

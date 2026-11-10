@@ -173,6 +173,15 @@ Pembuatan gambar bisa memakan waktu; request-nya menaikkan `set_time_limit(180)`
 Kalau penyedia menolak `/images/generations`, ganti **Mode buat gambar** ke
 `/chat/completions (modalities)`.
 
+## Memori (Chat AI)
+
+Setelah upload, jalankan `php artisan migrate`.
+
+- Halaman `/chat/memori` berisi instruksi pribadi, butir yang diingat, dan ringkasan percakapan, terpisah per pengguna chat.
+- Semua itu ikut dikirim ke penyedia AI di setiap pesan chat. Penilaian tidak memakainya.
+- Hosting tidak punya queue worker, jadi ringkasan percakapan lama dibuat saat pesan pertama sebuah chat baru dikirim, paling banyak dua percakapan sekali jalan. Pesan pertama itu jadi sedikit lebih lama dijawab.
+- Di admin → Chat AI, **Model ringkasan memori** menentukan model yang meringkas. Pilih model yang murah dan cepat.
+
 ## Penilaian (Chat AI)
 
 Setelah upload, jalankan `php artisan migrate`.

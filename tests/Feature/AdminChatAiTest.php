@@ -189,6 +189,24 @@ class AdminChatAiTest extends TestCase
     }
 
     #[Test]
+    public function the_summary_model_is_saved_only_when_it_is_a_usable_chat_model(): void
+    {
+        AiModel::create(['model_id' => 'murah', 'label' => 'Murah', 'is_enabled' => true]);
+        AiModel::create(['model_id' => 'img', 'label' => 'Img', 'is_enabled' => true, 'is_image' => true]);
+
+        $page = Livewire::actingAs(User::factory()->create())->test(Index::class)->set('baseUrl', 'https://ai.test/v1');
+
+        $page->set('summaryModel', 'murah')->call('saveConnection')->assertHasNoErrors();
+        $this->assertSame('murah', SiteSetting::get('ai_summary_model'));
+
+        $page->set('summaryModel', 'img')->call('saveConnection')->assertHasErrors('summaryModel');
+        $this->assertSame('murah', SiteSetting::get('ai_summary_model'));
+
+        $page->set('summaryModel', '')->call('saveConnection')->assertHasNoErrors();
+        $this->assertSame('', (string) SiteSetting::get('ai_summary_model'));
+    }
+
+    #[Test]
     public function add_user_hashes_pin(): void
     {
         Livewire::actingAs(User::factory()->create())

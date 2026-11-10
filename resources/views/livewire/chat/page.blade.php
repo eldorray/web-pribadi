@@ -44,7 +44,13 @@
             Penilaian
         </a>
 
+        <a href="{{ route('chat.memory') }}" wire:navigate class="chat-nav-link">
+            <x-icon name="psychology" :size="18" />
+            Memori
+        </a>
+
         <nav class="chat-conversations" aria-label="Daftar percakapan">
+            <p class="chat-conversations__label">Percakapan</p>
             @forelse ($conversations as $item)
                 <div class="chat-conversation" x-data="{ renaming: false, title: @js($item->title) }"
                     wire:key="conversation-{{ $item->id }}"
@@ -111,13 +117,25 @@
                     @endif
                 </p>
             </div>
-            <span class="chat-topbar__mode @if ($imageMode) is-image @endif">
-                <x-icon :name="$imageMode ? 'image' : 'smart_toy'" :size="14" />
-                {{ $imageMode ? 'Gambar' : 'Chat' }}
-            </span>
+            @if ($messages->isNotEmpty() && ! $imageMode)
+                <button type="button" class="chat-topbar__mode" wire:click="continueInNewChat"
+                    wire:loading.attr="disabled" wire:target="continueInNewChat"
+                    aria-label="Lanjutkan di chat baru" title="Mulai chat baru yang membawa ringkasan percakapan ini">
+                    <x-icon name="arrow_outward" :size="14" />
+                    <span class="chat-only-desktop" wire:loading.remove wire:target="continueInNewChat">Lanjutkan di chat baru</span>
+                    <span wire:loading wire:target="continueInNewChat">Meringkas…</span>
+                </button>
+            @endif
         </header>
 
         <div class="chat-scroll" id="chat-thread" data-chat-scroll>
+            @if (trim((string) $conversation?->context) !== '')
+                <details class="chat-generated__prompt chat-context">
+                    <summary>Melanjutkan dari percakapan sebelumnya</summary>
+                    <p>{{ $conversation->context }}</p>
+                </details>
+            @endif
+
             @if ($messages->isEmpty())
                 <div class="chat-empty">
                     <div class="chat-empty__mark" aria-hidden="true">
