@@ -46,7 +46,7 @@
                         @if (count($files) > 1)
                             <figcaption>
                                 Gambar {{ $index + 1 }}
-                                <button type="button" class="chat-grading__link" wire:click="removeImage({{ $item->id }}, {{ $index }})"
+                                <button type="button" class="chat-grading__link is-danger" wire:click="removeImage({{ $item->id }}, {{ $index }})"
                                     wire:confirm="Hapus gambar {{ $index + 1 }} dan nilai ulang tugas ini?">Hapus</button>
                             </figcaption>
                         @endif
@@ -127,7 +127,7 @@
                         <small>(bobot {{ \App\Models\GradingItem::formatScore((float) $criterion['weight']) }})</small>
                     @endisset
                     @if ($ai[$index]['needs_review'] ?? false)
-                        <span class="chat-grading__badge">perlu dicek</span>
+                        <span class="chat-grading__badge is-warning">perlu dicek</span>
                     @endif
                 </legend>
 
@@ -198,7 +198,7 @@
                     <span wire:loading wire:target="regrade">Memulai…</span>
                 </button>
             @endif
-            <button type="button" class="chat-grading__link" data-id="{{ $item->id }}" data-name="{{ $item->student_name }}"
+            <button type="button" class="chat-grading__link is-danger" data-id="{{ $item->id }}" data-name="{{ $item->student_name }}"
                 x-on:click="askDelete($el)" @disabled($item->status === 'processing')>Hapus tugas</button>
         </div>
     </form>

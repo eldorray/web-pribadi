@@ -1,22 +1,29 @@
 <x-layouts.frontend :settings="$settings" :socialLinks="$socialLinks" :title="($settings['site_name'] ?? 'Fahmie Al Khudhorie') . ' — Desain & Teknologi'">
     @php
         $displayName = trim(explode(',', $settings['hero_title_2'] ?? $settings['site_name'] ?? 'Fahmie Al Khudhorie')[0]);
+        // Second line of the headline: phrases separated by "|", typed one after another.
+        $phrases = collect(explode('|', ($settings['hero_phrases'] ?? '') ?: 'Teknologi berguna.'))
+            ->map(fn (string $phrase) => trim($phrase))->filter()->values();
     @endphp
     <section class="pf-panel pf-hero">
         <div class="pf-identity">
             <div class="pf-avatar">
                 @if (!empty($settings['about_portrait']))
-                    <img src="{{ $settings['about_portrait'] }}" alt="Potret {{ $displayName }}" width="48" height="48" fetchpriority="high" decoding="async" />
+                    <img src="{{ $settings['about_portrait'] }}" alt="Potret {{ $displayName }}" width="40" height="40" fetchpriority="high" decoding="async" />
                 @else
                     <span>{{ mb_substr($displayName, 0, 1) }}</span>
                 @endif
             </div>
             <div><p class="pf-identity__name">{{ $displayName }}</p><p class="pf-identity__role">Design Engineer · Pendidikan & Teknologi</p></div>
         </div>
-        <h1>Desain bermakna.<br class="pf-mobile-break" /> Teknologi berguna.</h1>
+        {{-- Screen readers get the stable sentence; the typed span is decoration (see app.js). --}}
+        <h1 aria-label="Desain bermakna. {{ $phrases->first() }}">Desain bermakna.<br /><span class="pf-typed" aria-hidden="true" data-typed="{{ $phrases->toJson() }}"><span data-typed-text>{{ $phrases->first() }}</span><span class="pf-caret"></span></span></h1>
         <div class="pf-hero__bottom">
             <p>{{ ($settings['hero_subtitle'] ?? '') ?: 'Saya membangun produk digital untuk menyederhanakan pendidikan dan pekerjaan sehari-hari.' }}</p>
-            <a class="pf-explore" href="#karya">Jelajahi karya <x-icon name="arrow_downward" :size="20" /></a>
+            <div class="pf-hero__actions">
+                <a class="pf-button pf-button--down" href="#karya">Jelajahi karya <x-icon name="arrow_downward" :size="18" /></a>
+                <a class="pf-text-link" href="{{ route('contact') }}">Mari bicara <x-icon name="arrow_outward" :size="16" /></a>
+            </div>
         </div>
     </section>
 
@@ -63,7 +70,7 @@
 
     <section class="pf-panel pf-about-preview">
         <div><p class="pf-eyebrow">Sedikit tentang saya</p><h2>Berangkat dari pendidikan.<br />Berkarya lewat teknologi.</h2></div>
-        <div><p>{{ Str::limit(($settings['about_text_1'] ?? '') ?: (($settings['about_page_intro'] ?? '') ?: 'Saya merancang dan membangun produk digital untuk membuat proses pendidikan dan administrasi lebih sederhana, efisien, dan bermanfaat.'), 260) }}</p><div class="pf-about-preview__bottom"><p>Web Design <span>/</span> Front-end <span>/</span> AI-assisted Development</p><a href="{{ route('about') }}" class="pf-text-link">Kenali lebih dekat <x-icon name="arrow_outward" :size="14" /></a></div></div>
+        <div><p>{{ Str::limit(($settings['about_text_1'] ?? '') ?: (($settings['about_page_intro'] ?? '') ?: 'Saya merancang dan membangun produk digital untuk membuat proses pendidikan dan administrasi lebih sederhana, efisien, dan bermanfaat.'), 260) }}</p><div class="pf-about-preview__bottom"><ul class="pf-tags"><li>Web Design</li><li>Front-end</li><li>AI-assisted Development</li></ul><a href="{{ route('about') }}" class="pf-text-link">Kenali lebih dekat <x-icon name="arrow_outward" :size="14" /></a></div></div>
     </section>
 
     <x-contact-banner />

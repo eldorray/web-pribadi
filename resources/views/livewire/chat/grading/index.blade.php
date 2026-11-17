@@ -16,9 +16,34 @@
 
     <div class="chat-grading__columns">
         <section class="chat-grading__panel" aria-labelledby="batches-heading">
-            <h2 id="batches-heading" class="chat-grading__heading">Sesi penilaian</h2>
+            <h2 id="batches-heading" class="chat-grading__heading">Sesi penilaian <span class="chat-grading__count">{{ $batches->count() }}</span></h2>
 
-            <form wire:submit="createBatch" class="chat-grading__form">
+            <ul class="chat-grading__list">
+                @forelse ($batches as $batch)
+                    <li wire:key="batch-{{ $batch->id }}">
+                        <a href="{{ route('chat.grading.batch', $batch) }}" wire:navigate>
+                            <strong>{{ $batch->name }}</strong>
+                            <small>{{ $batch->rubric_snapshot['name'] ?? '' }} · {{ $batch->items_count }} tugas</small>
+                        </a>
+                        <button type="button" class="chat-icon-btn" wire:click="openBatchEdit({{ $batch->id }})"
+                            wire:loading.attr="disabled" wire:target="openBatchEdit"
+                            aria-label="Ubah sesi {{ $batch->name }}" title="Ubah sesi">
+                            <x-icon name="edit" :size="16" />
+                        </button>
+                        <button type="button" class="chat-icon-btn is-danger" wire:click="deleteBatch({{ $batch->id }})"
+                            wire:confirm="Hapus sesi {{ $batch->name }} beserta semua file dan nilainya?"
+                            aria-label="Hapus sesi {{ $batch->name }}" title="Hapus sesi">
+                            <x-icon name="delete" :size="16" />
+                        </button>
+                    </li>
+                @empty
+                    <li class="chat-grading__empty">Belum ada sesi penilaian.</li>
+                @endforelse
+            </ul>
+
+            <form wire:submit="createBatch" class="chat-grading__form chat-grading__card">
+                <h3 class="chat-grading__subheading">Sesi baru</h3>
+
                 <label class="chat-grading__field">
                     <span>Nama sesi</span>
                     <input type="text" wire:model="batchName" maxlength="120" placeholder="Contoh: Presentasi kelas A" />
@@ -51,33 +76,10 @@
 
                 <button type="submit" class="chat-grading__primary">Buat sesi</button>
             </form>
-
-            <ul class="chat-grading__list">
-                @forelse ($batches as $batch)
-                    <li wire:key="batch-{{ $batch->id }}">
-                        <a href="{{ route('chat.grading.batch', $batch) }}" wire:navigate>
-                            <strong>{{ $batch->name }}</strong>
-                            <small>{{ $batch->rubric_snapshot['name'] ?? '' }} · {{ $batch->items_count }} tugas</small>
-                        </a>
-                        <button type="button" class="chat-icon-btn" wire:click="openBatchEdit({{ $batch->id }})"
-                            wire:loading.attr="disabled" wire:target="openBatchEdit"
-                            aria-label="Ubah sesi {{ $batch->name }}" title="Ubah sesi">
-                            <x-icon name="edit" :size="16" />
-                        </button>
-                        <button type="button" class="chat-icon-btn" wire:click="deleteBatch({{ $batch->id }})"
-                            wire:confirm="Hapus sesi {{ $batch->name }} beserta semua file dan nilainya?"
-                            aria-label="Hapus sesi {{ $batch->name }}" title="Hapus sesi">
-                            <x-icon name="delete" :size="16" />
-                        </button>
-                    </li>
-                @empty
-                    <li class="chat-grading__empty">Belum ada sesi penilaian.</li>
-                @endforelse
-            </ul>
         </section>
 
         <section class="chat-grading__panel" aria-labelledby="rubrics-heading">
-            <h2 id="rubrics-heading" class="chat-grading__heading">Rubrik</h2>
+            <h2 id="rubrics-heading" class="chat-grading__heading">Rubrik <span class="chat-grading__count">{{ $rubrics->count() }}</span></h2>
 
             <ul class="chat-grading__list">
                 @forelse ($rubrics as $rubric)
@@ -86,7 +88,7 @@
                             <strong>{{ $rubric->name }}</strong>
                             <small>{{ count($rubric->criteria) }} kriteria</small>
                         </button>
-                        <button type="button" class="chat-icon-btn" wire:click="deleteRubric({{ $rubric->id }})"
+                        <button type="button" class="chat-icon-btn is-danger" wire:click="deleteRubric({{ $rubric->id }})"
                             wire:confirm="Hapus rubrik {{ $rubric->name }}? Sesi yang sudah ada tidak berubah."
                             aria-label="Hapus rubrik {{ $rubric->name }}" title="Hapus rubrik">
                             <x-icon name="delete" :size="16" />
@@ -145,7 +147,7 @@
                         <legend>
                             Kriteria {{ $index + 1 }}
                             @if ($criterion['needs_review'] ?? false)
-                                <span class="chat-grading__badge">perlu dicek</span>
+                                <span class="chat-grading__badge is-warning">perlu dicek</span>
                             @endif
                         </legend>
 
@@ -188,7 +190,7 @@
                             <span>Dinilai dosen saja, AI tidak memberi usulan. Pilih ini untuk kriteria yang perlu didengar, seperti pelafalan, karena AI hanya membaca transkrip dan gambar.</span>
                         </label>
 
-                        <button type="button" class="chat-grading__link" wire:click="removeCriterion({{ $index }})">
+                        <button type="button" class="chat-grading__link is-danger" wire:click="removeCriterion({{ $index }})">
                             Hapus kriteria
                         </button>
                     </fieldset>

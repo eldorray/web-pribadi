@@ -10,8 +10,8 @@
     <meta name="robots" content="noindex, nofollow" />
     <meta name="csrf-token" content="{{ csrf_token() }}" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f7f5" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#151714" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f5" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f10" />
     <title>{{ $title ?? 'Chat' }} · {{ config('app.name') }}</title>
 
     @if (!empty($favicon))
@@ -48,13 +48,7 @@
         }
     </script>
 
-    {{-- ponytail: the reading serif comes from Google Fonts, as in the admin layout; Georgia covers
-         a failed load. Self-host it in public/fonts if the extra connection ever matters. --}}
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" />
-
+    {{-- Inter is self-hosted through app.css, so this layout loads no third-party font. --}}
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>

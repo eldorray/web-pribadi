@@ -53,7 +53,7 @@
                             <input type="text" value="{{ $memory->content }}" maxlength="300"
                                 wire:change="updateMemory({{ $memory->id }}, $event.target.value)" />
                         </label>
-                        <button type="button" class="chat-icon-btn" wire:click="deleteMemory({{ $memory->id }})"
+                        <button type="button" class="chat-icon-btn is-danger" wire:click="deleteMemory({{ $memory->id }})"
                             aria-label="Hapus memori {{ $memory->content }}" title="Hapus memori">
                             <x-icon name="delete" :size="16" />
                         </button>
@@ -79,7 +79,7 @@
                             <strong>{{ $conversation->title }}</strong>
                             <small>{{ $conversation->summary }}</small>
                         </div>
-                        <button type="button" class="chat-icon-btn" wire:click="forgetSummary({{ $conversation->id }})"
+                        <button type="button" class="chat-icon-btn is-danger" wire:click="forgetSummary({{ $conversation->id }})"
                             wire:confirm="Hapus ringkasan ini? Percakapan ini tidak akan diringkas lagi."
                             aria-label="Hapus ringkasan {{ $conversation->title }}" title="Hapus ringkasan">
                             <x-icon name="delete" :size="16" />

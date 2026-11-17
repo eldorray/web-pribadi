@@ -32,6 +32,47 @@ function setupScrollReveal() {
 document.addEventListener('DOMContentLoaded', setupScrollReveal);
 document.addEventListener('livewire:navigated', setupScrollReveal);
 
+// Home headline: type through the phrases in data-typed, one after another.
+// Skipped for a single phrase and for visitors who prefer reduced motion.
+function setupTyped() {
+    const el = document.querySelector('[data-typed]');
+    if (!el || el.dataset.typedReady) return;
+
+    const phrases = JSON.parse(el.dataset.typed);
+    if (phrases.length < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    el.dataset.typedReady = '1';
+    const text = el.querySelector('[data-typed-text]');
+    let index = 0;
+    let length = phrases[0].length;
+    let deleting = true;
+
+    const tick = () => {
+        if (!el.isConnected) return;
+
+        let delay = deleting ? 35 : 70;
+        if (deleting && length === 0) {
+            deleting = false;
+            index = (index + 1) % phrases.length;
+            delay = 350;
+        } else {
+            length += deleting ? -1 : 1;
+            if (!deleting && length === phrases[index].length) {
+                deleting = true;
+                delay = 2200;
+            }
+        }
+
+        text.textContent = phrases[index].slice(0, length);
+        setTimeout(tick, delay);
+    };
+
+    setTimeout(tick, 2200);
+}
+
+document.addEventListener('DOMContentLoaded', setupTyped);
+document.addEventListener('livewire:navigated', setupTyped);
+
 // Keep unavailable project previews quiet instead of showing a broken image.
 function setupProjectImages() {
     document.querySelectorAll('[data-project-image]').forEach((image) => {

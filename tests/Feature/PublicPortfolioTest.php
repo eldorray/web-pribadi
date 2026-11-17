@@ -74,6 +74,15 @@ class PublicPortfolioTest extends TestCase
             ->assertSee('Configured additional biography.');
     }
 
+    public function test_home_headline_types_the_configured_phrases(): void
+    {
+        SiteSetting::set('hero_phrases', ' Frasa satu. |Frasa dua.| ');
+
+        $this->get('/')->assertOk()
+            ->assertSee('aria-label="Desain bermakna. Frasa satu."', false)
+            ->assertSee('data-typed="[&quot;Frasa satu.&quot;,&quot;Frasa dua.&quot;]"', false);
+    }
+
     public function test_github_uses_cached_real_counts_and_the_configured_username(): void
     {
         SiteSetting::set('github_username', 'test-designer');

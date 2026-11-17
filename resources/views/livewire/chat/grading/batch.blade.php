@@ -25,29 +25,30 @@
         </a>
     </header>
 
-    <section class="chat-grading__panel" data-grading-queue data-upload-limit="{{ $uploadLimit }}" data-max-files="{{ $maxFiles }}"
+    <section class="chat-grading__panel chat-grading__upload" data-grading-queue data-upload-limit="{{ $uploadLimit }}" data-max-files="{{ $maxFiles }}"
         data-store-url="{{ route('chat.grading.items.store', $batch) }}"
         data-video-url="{{ route('chat.grading.videos.store', $batch) }}" wire:ignore>
         <label class="chat-grading__secondary chat-grading__picker">
             <x-icon name="attach_file" :size="16" />
             Pilih tugas
+            <small>Gambar, PDF, DOCX, atau video</small>
             <input type="file" class="sr-only" multiple data-grading-files
                 accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.mp4,.mov,.webm,.m4v,.mkv" />
         </label>
-        <p class="chat-grading__meta">
-            Satu file untuk satu mahasiswa atau kelompok. Namanya diambil dari nama file, misalnya <code>Group 1.jpg</code>.
-            Untuk carousel atau beberapa halaman, beri nama <code>Group 1 - 1.jpg</code>, <code>Group 1 - 2.jpg</code>, dan seterusnya (maksimal 10 gambar).
-            Gambar dan dokumen maksimal {{ round($uploadLimit / 1048576, 1) }} MB per file.
-            Video maksimal 20 menit, diolah di browser ini dan tidak disimpan di server, jadi biarkan halaman tetap terbuka.
-            Suara dari file di atas 500 MB tidak dibaca otomatis, jadi transkripnya perlu ditempel.
-        </p>
+        <ul class="chat-grading__meta chat-grading__rules">
+            <li>Satu file untuk satu mahasiswa atau kelompok. Namanya diambil dari nama file, misalnya <code>Group 1.jpg</code>.</li>
+            <li>Untuk carousel atau beberapa halaman, beri nama <code>Group 1 - 1.jpg</code>, <code>Group 1 - 2.jpg</code>, dan seterusnya (maksimal 10 gambar).</li>
+            <li>Gambar dan dokumen maksimal {{ round($uploadLimit / 1048576, 1) }} MB per file.</li>
+            <li>Video maksimal 20 menit, diolah di browser ini dan tidak disimpan di server, jadi biarkan halaman tetap terbuka.</li>
+            <li>Suara dari file di atas 500 MB tidak dibaca otomatis, jadi transkripnya perlu ditempel.</li>
+        </ul>
         <ul class="chat-grading__messages" data-grading-messages></ul>
     </section>
 
     <div class="chat-grading__review {{ $open ? 'has-detail' : '' }}">
         <section class="chat-grading__results" aria-labelledby="results-heading">
             <div class="chat-grading__results-head">
-                <h2 id="results-heading" class="chat-grading__heading">Tugas ({{ $items->count() }})</h2>
+                <h2 id="results-heading" class="chat-grading__heading">Tugas <span class="chat-grading__count">{{ $items->count() }}</span></h2>
                 @if ($items->contains('status', \App\Models\GradingItem::QUEUED))
                     <button type="button" class="chat-grading__primary" data-grading-run>Mulai menilai</button>
                 @endif

@@ -40,10 +40,10 @@
     @if ($skills->isNotEmpty())
         <section class="pf-expertise" aria-labelledby="skills-title">
             <div class="pf-section-heading"><h2 id="skills-title">Yang saya kerjakan</h2><p>Memadukan pemikiran, desain, dan kode.</p></div>
-            <div class="pf-skill-grid">
+            <div class="pf-panel pf-skill-grid">
                 @foreach ($skills as $skill)
-                    <article class="pf-panel pf-skill">
-                        <div class="pf-skill__top"><span class="pf-skill__icon"><x-icon :name="$skill->icon" :size="24" /></span><span class="pf-eyebrow">{{ str_pad($loop->iteration, 2, '0', STR_PAD_LEFT) }}</span></div>
+                    <article class="pf-skill">
+                        <div class="pf-skill__top"><span class="pf-skill__icon"><x-icon :name="$skill->icon" :size="20" /></span><span class="pf-eyebrow">{{ str_pad($loop->iteration, 2, '0', STR_PAD_LEFT) }}</span></div>
                         <h3>{{ $skill->title }}</h3><p>{{ $skill->description }}</p>
                     </article>
                 @endforeach

@@ -20,7 +20,7 @@
     <aside id="chat-sidebar" class="chat-sidebar" :class="drawer ? 'is-open' : ''">
         <div class="chat-sidebar__top">
             <a href="{{ route('chat') }}" wire:navigate class="chat-brand">
-                <span class="chat-brand__mark"><x-icon name="smart_toy" :size="18" /></span>
+                <span class="chat-brand__mark"><x-icon name="auto_awesome" :size="18" /></span>
                 <span><strong>Chat AI</strong><small>Ruang pribadi</small></span>
             </a>
             <button type="button" class="chat-icon-btn chat-only-mobile" @click="drawer = false"
@@ -139,7 +139,7 @@
             @if ($messages->isEmpty())
                 <div class="chat-empty">
                     <div class="chat-empty__mark" aria-hidden="true">
-                        <x-icon :name="$imageMode ? 'image' : 'smart_toy'" :size="26" />
+                        <x-icon :name="$imageMode ? 'image' : 'auto_awesome'" :size="26" />
                     </div>
                     <h1 class="chat-empty__title">
                         {{ $imageMode ? 'Bayangkan. Lalu buat.' : 'Halo, '.$chatUser->name.'.' }}
@@ -203,7 +203,7 @@
             <div class="chat-mode-switch" role="group" aria-label="Mode kerja">
                 <button type="button" wire:click="setMode('chat')" @class(['is-active' => !$imageMode])
                     aria-pressed="{{ $imageMode ? 'false' : 'true' }}">
-                    <x-icon name="smart_toy" :size="16" />
+                    <x-icon name="chat" :size="16" />
                     Chat
                 </button>
                 <button type="button" wire:click="setMode('image')" @class(['is-active' => $imageMode])
@@ -254,18 +254,6 @@
                         placeholder="{{ $imageMode ? 'Contoh: flyer PPDB hijau-emas, judul besar, suasana sekolah modern…' : 'Tulis pesan…' }}"
                         maxlength="20000" aria-label="{{ $imageMode ? 'Deskripsi gambar' : 'Pesan' }}"
                         class="chat-input"></textarea>
-
-                    <button type="submit" class="chat-send" data-chat-send
-                        aria-label="Kirim" title="Kirim">
-                        <x-icon name="arrow_upward" :size="18" />
-                    </button>
-                    {{-- Image generation is one blocking call; it cannot be interrupted. --}}
-                    @unless ($imageMode)
-                        <button type="button" class="chat-stop" data-chat-stop data-stop-url="{{ route('chat.stop') }}"
-                            aria-label="Hentikan proses" title="Hentikan proses" hidden>
-                            <x-icon name="stop" :size="17" />
-                        </button>
-                    @endunless
                 </div>
 
                 <div class="chat-toolbar">
@@ -303,6 +291,19 @@
                     </div>
 
                     <span class="chat-key-hint">Enter kirim <span>·</span> Shift+Enter baris baru</span>
+
+                    {{-- Last in the toolbar, so the tab order follows what is on screen. --}}
+                    <button type="submit" class="chat-send" data-chat-send
+                        aria-label="Kirim" title="Kirim">
+                        <x-icon name="arrow_upward" :size="18" />
+                    </button>
+                    {{-- Image generation is one blocking call; it cannot be interrupted. --}}
+                    @unless ($imageMode)
+                        <button type="button" class="chat-stop" data-chat-stop data-stop-url="{{ route('chat.stop') }}"
+                            aria-label="Hentikan proses" title="Hentikan proses" hidden>
+                            <x-icon name="stop" :size="17" />
+                        </button>
+                    @endunless
                 </div>
             </form>
 

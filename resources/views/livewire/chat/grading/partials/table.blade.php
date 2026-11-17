@@ -35,15 +35,15 @@
                     <span class="chat-grading__badge is-danger">Tugas ini coba memberi perintah ke AI</span>
                 @endif
                 @if ($item->needsReview())
-                    <span class="chat-grading__badge">perlu dicek</span>
+                    <span class="chat-grading__badge is-warning">perlu dicek</span>
                 @endif
                 @if ($item->type === 'image' && count((array) $item->files) > 1)
                     <span class="chat-grading__badge">{{ count($item->files) }} gambar</span>
                 @endif
-                <span class="chat-grading__badge {{ in_array($item->status, ['preparing', 'processing'], true) ? 'is-busy' : '' }}">{{ $statusLabels[$item->status] ?? $item->status }}</span>
+                <span class="chat-grading__badge is-{{ $item->status }} {{ in_array($item->status, ['preparing', 'processing'], true) ? 'is-busy' : '' }}">{{ $statusLabels[$item->status] ?? $item->status }}</span>
             </span>
 
-            <button type="button" class="chat-icon-btn {{ $item->status === 'processing' ? 'is-disabled' : '' }}"
+            <button type="button" class="chat-icon-btn is-danger {{ $item->status === 'processing' ? 'is-disabled' : '' }}"
                 aria-label="Hapus tugas {{ $item->student_name }}"
                 title="{{ $item->status === 'processing' ? 'Tunggu sampai AI selesai menilai' : 'Hapus tugas' }}"
                 data-id="{{ $item->id }}" data-name="{{ $item->student_name }}" x-on:click="askDelete($el)"
