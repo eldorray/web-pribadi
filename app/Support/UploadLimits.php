@@ -17,6 +17,17 @@ final class UploadLimits
         return self::effective((string) ini_get('upload_max_filesize'), (string) ini_get('post_max_size'), self::CAP);
     }
 
+    /** What PHP itself allows for one uploaded file, or 0 when it sets no limit. */
+    public static function server(): int
+    {
+        $limits = array_filter([
+            self::parse((string) ini_get('upload_max_filesize')),
+            self::parse((string) ini_get('post_max_size')),
+        ], fn (int $bytes): bool => $bytes > 0);
+
+        return $limits === [] ? 0 : min($limits);
+    }
+
     /** How many files one request may carry. PHP drops the rest and warns. */
     public static function files(): int
     {

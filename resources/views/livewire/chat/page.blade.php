@@ -249,7 +249,7 @@
                         @foreach ($uploads as $index => $upload)
                             <span class="chat-chip" wire:key="upload-{{ $index }}">
                                 <span class="chat-chip__name">{{ $upload->getClientOriginalName() }}</span>
-                                <button type="button" wire:click="removeUpload({{ $index }})"
+                                <button type="button" wire:click="dropUpload({{ $index }})"
                                     aria-label="Hapus lampiran {{ $upload->getClientOriginalName() }}">
                                     <x-icon name="close" :size="12" />
                                 </button>
@@ -271,7 +271,10 @@
                             <label class="chat-attachment" title="Lampirkan berkas">
                                 <x-icon name="attach_file" :size="17" />
                                 <span>Lampiran</span>
-                                <input type="file" wire:model="uploads" multiple class="sr-only"
+                                {{-- Not wire:model: chat.js shrinks pictures first, then uploads
+                                     file by file with its own progress and error text. --}}
+                                <input type="file" multiple class="sr-only" data-chat-file
+                                    data-upload-limit="{{ $uploadLimit }}"
                                     accept="{{ $supportsVision ? '.jpg,.jpeg,.png,.webp,.pdf,.docx' : '.pdf,.docx' }}" />
                             </label>
                         @endif

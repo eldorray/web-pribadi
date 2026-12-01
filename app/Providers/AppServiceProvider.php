@@ -26,5 +26,17 @@ class AppServiceProvider extends ServiceProvider
         // those requests: app('chatUser') is unbound (every chat action 500s)
         // and the PIN check would be skipped entirely.
         Livewire::addPersistentMiddleware([ChatPin::class]);
+
+        config([
+            // Livewire refuses uploads over 12 MB by itself. Each form decides
+            // what it accepts; the hard ceiling is PHP's own upload limit.
+            'livewire.temporary_file_upload.rules' => ['required', 'file'],
+            // The signed upload address is checked once the whole file has
+            // arrived, so a large file on a slow line needs more than 5 minutes.
+            'livewire.temporary_file_upload.max_upload_time' => 60,
+            // Chat attachments and student work are private. On the default
+            // disk they would wait under public/storage until someone sends.
+            'livewire.temporary_file_upload.disk' => 'local',
+        ]);
     }
 }

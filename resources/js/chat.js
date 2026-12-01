@@ -10,6 +10,15 @@ const CHAT_COMPONENT = 'chat.page';
 /** Waits before each try to ask the server what became of a lost request. */
 const RECOVER_DELAYS = [1500, 4000, 8000];
 
+/** Longest edge of a picture sent to the AI; providers scale larger ones down anyway. */
+const IMAGE_EDGE = 2048;
+/** A picture already this small, in a format the server takes, goes up untouched. */
+const IMAGE_KEEP_BYTES = 1.5 * 1024 * 1024;
+const MAX_ATTACHMENTS = 5;
+/** An upload that reports no progress for this long is given up on. */
+const UPLOAD_STALL_MS = 60000;
+
+let uploadsRunning = 0;
 let chatInFlight = false;
 let pendingSubmission = null;
 let activeSubmission = null;
@@ -183,6 +192,141 @@ function showNotice(text) {
         notice.textContent = text;
         notice.hidden = text === '';
     });
+}
+
+function megabytes(bytes) {
+    return `${(bytes / 1048576).toFixed(1).replace('.', ',').replace(/,0$/, '')} MB`;
+}
+
+/**
+ * A phone photo is several megabytes and far larger than any model looks at.
+ * Scaling it down here is what makes attaching one quick on a mobile line; it
+ * also turns formats the server refuses (HEIC, AVIF, BMP) into JPEG wherever
+ * the browser can read them. Anything that cannot be decoded goes up as it is.
+ */
+async function shrinkImage(file) {
+    if (!file.type.startsWith('image/')) return file;
+
+    let bitmap;
+
+    try {
+        bitmap = await createImageBitmap(file);
+    } catch (_) {
+        return file;
+    }
+
+    const scale = Math.min(1, IMAGE_EDGE / Math.max(bitmap.width, bitmap.height));
+    const accepted = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
+
+    if (scale === 1 && accepted && file.size <= IMAGE_KEEP_BYTES) {
+        bitmap.close();
+
+        return file;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+
+    const context = canvas.getContext('2d');
+    // JPEG has no transparency; without this a transparent PNG turns black.
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+
+    if (!blob || (accepted && blob.size >= file.size)) return file;
+
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', {
+        type: 'image/jpeg',
+        lastModified: file.lastModified,
+    });
+}
+
+/**
+ * Resolves 'ok' once the server has the file, 'failed' when the server refused
+ * it (and said why under the composer), 'stalled' when nothing came back.
+ */
+function uploadOne(wire, file, onProgress) {
+    return new Promise((resolve) => {
+        let stall;
+
+        const done = (outcome) => {
+            clearTimeout(stall);
+            resolve(outcome);
+        };
+        // Livewire reports neither a dropped connection nor a hung request.
+        const watch = () => {
+            clearTimeout(stall);
+            stall = setTimeout(() => {
+                wire.cancelUpload('uploads');
+                done('stalled');
+            }, UPLOAD_STALL_MS);
+        };
+
+        watch();
+        wire.uploadMultiple(
+            'uploads',
+            [file],
+            () => done('ok'),
+            () => done('failed'),
+            (event) => {
+                watch();
+                onProgress(event.detail?.progress ?? 0);
+            },
+            () => done('stalled'),
+            true,
+        );
+    });
+}
+
+async function attachFiles(input) {
+    const wire = window.Livewire?.find?.(chatComponentId());
+    const picked = Array.from(input.files ?? []);
+    // Cleared so that choosing the same file again still fires a change.
+    input.value = '';
+
+    if (!wire || picked.length === 0) return;
+
+    const room = MAX_ATTACHMENTS - document.querySelectorAll('.chat-chip').length;
+    const files = picked.slice(0, Math.max(0, room));
+    const limit = Number(input.dataset.uploadLimit) || 0;
+    const problems = [];
+
+    if (files.length < picked.length) problems.push(`Maksimal ${MAX_ATTACHMENTS} lampiran per pesan.`);
+
+    uploadsRunning += 1;
+
+    try {
+        for (const [index, original] of files.entries()) {
+            const label = files.length > 1 ? `${original.name} (${index + 1}/${files.length})` : original.name;
+
+            showNotice(`Menyiapkan ${label}…`);
+
+            const file = await shrinkImage(original);
+
+            if (limit > 0 && file.size > limit) {
+                problems.push(
+                    `${original.name} (${megabytes(file.size)}) melebihi batas unggah server ini, ${megabytes(limit)}. `
+                    + 'Naikkan upload_max_filesize dan post_max_size di pengaturan PHP hosting.'
+                );
+
+                continue;
+            }
+
+            const outcome = await uploadOne(wire, file, (percent) => showNotice(`Mengunggah ${label}… ${percent}%`));
+
+            if (outcome === 'stalled') {
+                problems.push(`${original.name} gagal diunggah: server tidak merespons. Periksa koneksi, lalu coba lagi.`);
+            }
+        }
+    } finally {
+        uploadsRunning -= 1;
+    }
+
+    showNotice(problems.join(' '));
 }
 
 function chatComponentId() {
@@ -380,6 +524,14 @@ function setupComposer(root = document) {
             const textarea = form.querySelector('[data-chat-input]');
             if (!(textarea instanceof HTMLTextAreaElement)) return;
 
+            // Sent now, the message would leave without the file still going up.
+            if (uploadsRunning > 0) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+
+                return;
+            }
+
             const pointerInitiated = event.submitter instanceof HTMLElement;
 
             // Livewire reads deferred input changes in a microtask immediately
@@ -488,6 +640,13 @@ function registerConversationListener() {
         const url = new URL(window.location.href);
         url.pathname = `/chat/${id}`;
         window.history.replaceState({}, '', url.toString());
+    });
+
+    // Delegated: switching between chat and image mode replaces the input.
+    document.addEventListener('change', (event) => {
+        if (event.target instanceof HTMLInputElement && event.target.matches('[data-chat-file]')) {
+            attachFiles(event.target);
+        }
     });
 
     // The server found the lost message: nothing is left to send again.

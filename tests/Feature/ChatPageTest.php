@@ -160,17 +160,11 @@ class ChatPageTest extends TestCase
     }
 
     #[Test]
-    public function rejects_invalid_attachment_type_and_size(): void
+    public function rejects_invalid_attachment_type_and_count(): void
     {
         $this->chatPage()
             ->set('prompt', 'Lihat ini')
             ->set('uploads', [UploadedFile::fake()->create('jahat.exe', 10)])
-            ->call('send')
-            ->assertHasErrors('uploads.0');
-
-        $this->chatPage()
-            ->set('prompt', 'Lihat ini')
-            ->set('uploads', [UploadedFile::fake()->create('besar.pdf', 11 * 1024)])
             ->call('send')
             ->assertHasErrors('uploads.0');
 
@@ -1206,5 +1200,89 @@ class ChatPageTest extends TestCase
         $this->chatPage()->set('prompt', 'Halo')->call('send');
 
         $this->assertFalse(Cache::has('chat-busy:'.ChatConversation::first()->getKey()));
+    }
+
+    #[Test]
+    public function an_attachment_can_be_removed_again(): void
+    {
+        $this->chatPage()
+            ->set('uploads', [
+                UploadedFile::fake()->create('satu.pdf', 10, 'application/pdf'),
+                UploadedFile::fake()->create('dua.pdf', 10, 'application/pdf'),
+            ])
+            ->call('dropUpload', 0)
+            ->assertCount('uploads', 1)
+            ->assertSee('dua.pdf')
+            ->assertDontSee('satu.pdf')
+            ->assertSeeHtml('wire:click="dropUpload(0)"');
+    }
+
+    #[Test]
+    public function no_component_method_shadows_a_name_livewire_keeps_for_itself(): void
+    {
+        // Livewire's JavaScript answers these names itself, so wire:click="removeUpload(0)"
+        // never reached the method of that name: it called _removeUpload and failed with a 500.
+        $script = file_get_contents(base_path('vendor/livewire/livewire/dist/livewire.esm.js'));
+        $this->assertSame(1, preg_match('/var aliases = \{(.*?)\};/s', $script, $block));
+        preg_match_all('/"(\w+)":/', $block[1], $names);
+        $this->assertContains('removeUpload', $names[1]);
+
+        foreach (glob(app_path('Livewire/{*,*/*,*/*/*}.php'), GLOB_BRACE) as $file) {
+            preg_match_all('/public function (\w+)\(/', file_get_contents($file), $methods);
+
+            $this->assertSame([], array_values(array_intersect($methods[1], $names[1])), "Reserved method name in {$file}.");
+        }
+    }
+
+    #[Test]
+    public function a_large_document_is_accepted(): void
+    {
+        $this->fakeChat('Sudah dibaca');
+
+        $this->chatPage()
+            ->set('prompt', 'Ringkas')
+            ->set('uploads', [UploadedFile::fake()->create('besar.pdf', 40 * 1024, 'application/pdf')])
+            ->call('send')
+            ->assertHasNoErrors();
+
+        $this->assertSame('besar.pdf', ChatMessage::first()->attachments[0]['name']);
+    }
+
+    #[Test]
+    public function a_file_too_large_for_the_servers_memory_is_refused_in_words(): void
+    {
+        $before = ini_get('memory_limit');
+        ini_set('memory_limit', (string) (memory_get_usage() + 64 * 1048576));
+
+        try {
+            $this->chatPage()
+                ->set('prompt', 'Ringkas')
+                ->set('uploads', [UploadedFile::fake()->create('raksasa.pdf', 200 * 1024, 'application/pdf')])
+                ->call('send')
+                ->assertHasErrors('uploads')
+                ->assertSee('raksasa.pdf (200 MB) terlalu besar untuk diolah server ini');
+        } finally {
+            ini_set('memory_limit', $before);
+        }
+
+        $this->assertSame(0, ChatMessage::count());
+    }
+
+    #[Test]
+    public function a_failed_upload_says_what_the_server_allows(): void
+    {
+        $this->chatPage()
+            ->call('_uploadErrored', 'uploads', null, true)
+            ->assertHasErrors('uploads')
+            ->assertSee('Lampiran gagal diunggah')
+            ->assertSee('upload_max_filesize')
+            ->assertDispatched('upload:errored');
+    }
+
+    #[Test]
+    public function livewire_does_not_cap_upload_size_and_keeps_uploads_private(): void
+    {
+        $this->assertSame(['required', 'file'], FileUploadConfiguration::rules());
+        $this->assertSame('local', config('livewire.temporary_file_upload.disk'));
     }
 }

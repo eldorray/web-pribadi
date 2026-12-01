@@ -13,6 +13,7 @@ use App\Services\AiException;
 use App\Services\AttachmentExtractor;
 use App\Services\ChatFiles;
 use App\Services\ChatRecall;
+use App\Support\UploadLimits;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -102,13 +103,14 @@ class Page extends Component
         $this->validate([
             'prompt' => ['nullable', 'string', 'max:20000'],
             'uploads' => ['array', 'max:5'],
-            'uploads.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf,docx', 'max:10240'],
+            // No size rule: what a file may weigh is the server's business, and
+            // tooLargeToHandle() below says so when this server cannot cope.
+            'uploads.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf,docx'],
             'imageSize' => ['required', 'in:'.implode(',', array_keys(self::IMAGE_SIZES))],
         ], [
             'prompt.max' => 'Pesan terlalu panjang.',
             'uploads.max' => 'Maksimal 5 lampiran per pesan.',
             'uploads.*.mimes' => 'Lampiran harus gambar, PDF, atau DOCX.',
-            'uploads.*.max' => 'Ukuran lampiran maksimal 10 MB.',
         ]);
 
         $prompt = trim($this->prompt);
@@ -133,6 +135,14 @@ class Page extends Component
         // uploads have to stay usable if the user switches to a vision model.
         if (! $this->imageMode && ! $model->supports_vision && $this->uploadsIncludeImage()) {
             $this->addError('uploads', 'Model ini tidak bisa membaca gambar. Pilih model lain.');
+
+            return;
+        }
+
+        $tooLarge = $this->tooLargeToHandle($model);
+
+        if ($tooLarge !== null) {
+            $this->addError('uploads', $tooLarge);
 
             return;
         }
@@ -250,10 +260,34 @@ class Page extends Component
         $this->dispatch('chat-recovered');
     }
 
-    public function removeUpload(int $index): void
+    /**
+     * Not `removeUpload`: Livewire's JavaScript keeps that name for itself and
+     * turns a click into its own `_removeUpload(property, filename)`, which
+     * fails on the server with "Property [$0] not found".
+     */
+    public function dropUpload(int $index): void
     {
         unset($this->uploads[$index]);
         $this->uploads = array_values($this->uploads);
+        $this->resetErrorBag('uploads');
+    }
+
+    /**
+     * Livewire reports a failed upload request here. Its own version answers in
+     * English and cannot say why; nearly always the file is over the limit PHP
+     * is configured with, so that number is worth showing.
+     */
+    public function _uploadErrored($name, $errorsInJson, $isMultiple): void
+    {
+        // Lets the browser side of the upload finish instead of waiting forever.
+        $this->dispatch('upload:errored', name: $name)->self();
+
+        $limit = UploadLimits::server();
+
+        $this->addError('uploads', $limit > 0
+            ? 'Lampiran gagal diunggah. Server ini menerima paling besar '.self::megabytes($limit).' per berkas; '
+                .'batas itu diatur di PHP hosting (upload_max_filesize dan post_max_size). Kalau berkasnya lebih kecil, periksa koneksi lalu coba lagi.'
+            : 'Lampiran gagal diunggah. Periksa koneksi, lalu coba lagi.');
     }
 
     public function setMode(string $mode): void
@@ -418,6 +452,8 @@ class Page extends Component
             'supportsEffort' => (bool) $selected?->supports_effort,
             'supportsVision' => (bool) $selected?->supports_vision,
             'efforts' => ['low' => 'Ringkas', 'medium' => 'Seimbang', 'high' => 'Mendalam'],
+            // 0 when PHP sets no ceiling; the page checks files against it before uploading.
+            'uploadLimit' => UploadLimits::server(),
             'imageSizes' => self::IMAGE_SIZES,
         ])->layout('layouts.chat', ['title' => $conversation?->title ?? 'Chat']);
     }
@@ -855,6 +891,36 @@ class Page extends Component
         }
 
         return $stored;
+    }
+
+    /**
+     * A sentence for the user when an attachment is more than this server can
+     * work with, or null. There is no fixed limit; the only real one is memory.
+     * A document is read whole to get its text, and a picture is sent to the
+     * provider inside the request, so each has to fit next to everything else.
+     * Running out of memory cannot be caught and would end in an error page.
+     */
+    private function tooLargeToHandle(AiModel $model): ?string
+    {
+        foreach ($this->uploads as $upload) {
+            $size = $upload->getSize();
+            $image = str_starts_with($upload->getMimeType(), 'image/');
+
+            // A picture travels base64-encoded inside a JSON body: about four copies.
+            if ($image ? AttachmentExtractor::fits($size * 4) : AttachmentExtractor::fits($size)) {
+                continue;
+            }
+
+            return $upload->getClientOriginalName().' ('.self::megabytes($size).') terlalu besar untuk diolah server ini. '
+                .($image ? 'Kecilkan gambarnya dulu.' : 'Pisahkan atau kecilkan berkasnya, atau naikkan memory_limit PHP di hosting.');
+        }
+
+        return null;
+    }
+
+    private static function megabytes(int $bytes): string
+    {
+        return rtrim(rtrim(number_format($bytes / 1048576, 1, ',', '.'), '0'), ',').' MB';
     }
 
     private function uploadsIncludeImage(): bool

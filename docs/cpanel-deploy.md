@@ -169,6 +169,20 @@ lalu **Ambil model** dan aktifkan model yang dipakai. Tambahkan pengguna chat be
 6 angka. Halaman `/chat` sengaja tidak ditautkan dari navigasi portfolio dan memakai
 `noindex`.
 
+### Ukuran lampiran
+
+Chat tidak punya batas ukuran lampiran sendiri. Yang masih membatasi adalah server:
+
+- **Batas unggah PHP** (`upload_max_filesize` dan `post_max_size`). `public/.user.ini` memintanya
+  512 MB; hosting bisa menolak atau membatasi nilai itu, dan berkas ini belum diuji di hosting.
+  Kalau lampiran besar tetap ditolak, naikkan kedua nilai itu di pengaturan PHP panel hosting.
+  Halaman chat menampilkan batas yang sedang berlaku saat sebuah berkas melebihinya.
+- **Memori PHP** (`memory_limit`). Dokumen dibaca utuh untuk diambil teksnya, jadi PDF yang lebih
+  besar dari kira-kira dua pertiga `memory_limit` ditolak dengan pesan, bukan error.
+
+Gambar diperkecil di browser sebelum diunggah (sisi terpanjang 2048 piksel, JPEG), jadi foto dari
+HP cepat terkirim dan tidak terkena kedua batas di atas. Yang tersimpan adalah versi kecilnya.
+
 ### Jawaban yang lama dan error 5xx
 
 Jawaban AI bisa butuh puluhan detik, sementara web server atau CDN di depan PHP memutus request

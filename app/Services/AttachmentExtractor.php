@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\UploadLimits;
+use Smalot\PdfParser\Config;
 use Smalot\PdfParser\Parser;
 use Throwable;
 use ZipArchive;
@@ -20,9 +22,13 @@ final class AttachmentExtractor
     /** Hard cap so one huge document cannot blow the prompt budget. */
     private const MAX_CHARS = 200000;
 
+    /** Memory a request needs besides the file it is reading. */
+    private const HEADROOM = 24 * 1048576;
+
     public static function extract(string $absolutePath, string $mime = ''): ?string
     {
-        if (! is_file($absolutePath)) {
+        // Running out of memory is fatal, not an exception the catch below sees.
+        if (! is_file($absolutePath) || ! self::fits((int) filesize($absolutePath))) {
             return null;
         }
 
@@ -52,9 +58,26 @@ final class AttachmentExtractor
         return mb_substr($text, 0, self::MAX_CHARS);
     }
 
+    /**
+     * Whether a file of this size can be read within PHP's memory limit. The
+     * parser holds the file once and its text objects besides; measured, a
+     * scanned 60 MB PDF peaks just under 70 MB.
+     */
+    public static function fits(int $bytes): bool
+    {
+        $limit = UploadLimits::parse((string) ini_get('memory_limit'));
+
+        return $limit <= 0 || $bytes * 1.5 + self::HEADROOM <= $limit - memory_get_usage();
+    }
+
     private static function fromPdf(string $path): ?string
     {
-        return (new Parser)->parseFile($path)->getText();
+        // Only the text is wanted. Keeping the page images as well doubles the
+        // memory a scanned PDF needs.
+        $config = new Config;
+        $config->setRetainImageContent(false);
+
+        return (new Parser([], $config))->parseFile($path)->getText();
     }
 
     private static function fromDocx(string $path): ?string
@@ -65,7 +88,9 @@ final class AttachmentExtractor
             return null;
         }
 
-        $xml = $zip->getFromName('word/document.xml');
+        // The archive can be small and the text inside it very large.
+        $unpacked = (int) ($zip->statName('word/document.xml')['size'] ?? 0);
+        $xml = self::fits($unpacked * 2) ? $zip->getFromName('word/document.xml') : false;
         $zip->close();
 
         if (! is_string($xml) || $xml === '') {
