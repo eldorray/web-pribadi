@@ -169,6 +169,32 @@ lalu **Ambil model** dan aktifkan model yang dipakai. Tambahkan pengguna chat be
 6 angka. Halaman `/chat` sengaja tidak ditautkan dari navigasi portfolio dan memakai
 `noindex`.
 
+### Jawaban yang lama dan error 5xx
+
+Jawaban AI bisa butuh puluhan detik, sementara web server atau CDN di depan PHP memutus request
+yang terlalu lama diam, lalu menampilkan 500/502/504. PHP sendiri biasanya tetap menyelesaikan
+jawabannya. Chat menangani ini dengan tiga cara:
+
+- Selama menunggu penyedia AI, server mengirim tanda hidup tiap sekitar 10 detik, supaya request
+  tidak dianggap diam. Ini hanya berjalan kalau **Streaming** aktif di `/admin/chat-ai`.
+- Kalau request tetap terputus (sinyal HP hilang, timeout gateway), halaman tidak menampilkan
+  halaman error. Ia bertanya ke server apakah pesannya sudah tersimpan, lalu menunggu jawabannya
+  dengan tulisan "Jawaban masih disiapkan…". Pesan tidak perlu dikirim ulang.
+- Kesalahan tak terduga saat menyiapkan jawaban tampil sebagai pesan dengan tombol **Coba lagi**,
+  dan rinciannya tercatat di `storage/logs/laravel.log`.
+
+Kalau 5xx masih muncul, baris terbaru di `storage/logs/laravel.log` menunjukkan penyebabnya. Bila
+log itu kosong pada jam kejadian, yang memutus adalah web server, bukan aplikasi: naikkan
+`max_execution_time` PHP ke 180 atau lebih. Di hosting LiteSpeed, aturan berikut di
+`public/.htaccess` membuat request panjang tidak diputus; aturan ini belum diuji di project ini,
+jadi coba dulu dan hapus kalau situs bermasalah:
+
+```apache
+<IfModule LiteSpeed>
+    RewriteRule .* - [E=noabort:1,E=noconntimeout:1]
+</IfModule>
+```
+
 Pembuatan gambar bisa memakan waktu; request-nya menaikkan `set_time_limit(180)` sendiri.
 Kalau penyedia menolak `/images/generations`, ganti **Mode buat gambar** ke
 `/chat/completions (modalities)`.

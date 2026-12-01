@@ -3001,6 +3001,10 @@ p.chat-save-rubric .chat-grading__link::after,
 .chat-thinking__dots span:nth-child(2) { animation-delay: 0.15s; }
 .chat-thinking__dots span:nth-child(3) { animation-delay: 0.3s; }
 
+/* An answer whose request lost its page; hidden while a new send is running. */
+.chat-thinking--resumed { display: flex; }
+.chat-main:has(.chat-composer.is-busy) .chat-thinking--resumed { display: none; }
+
 /* As soon as fragments arrive, the thinking hint is noise. */
 .chat-scroll:has(#chat-stream:not(:empty)) .chat-thinking { display: none !important; }
 

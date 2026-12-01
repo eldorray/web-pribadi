@@ -16,9 +16,11 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportFileUploads\FileUploadConfiguration;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
@@ -1055,5 +1057,154 @@ class ChatPageTest extends TestCase
         $this->assertSame('Ubah.', $parts[0]['text']);
         $this->assertStringStartsWith('data:image/', $parts[1]['image_url']['url']);
         $this->assertSame('edited', $this->lastImageMessage()->image_edit);
+    }
+
+    #[Test]
+    public function an_attachment_whose_temporary_file_is_gone_is_an_error_not_a_crash(): void
+    {
+        // What a page is left with after a send whose response never arrived:
+        // the server stored the file, the page still lists it.
+        $page = $this->chatPage()
+            ->set('prompt', 'Ringkas ini')
+            ->set('uploads', [UploadedFile::fake()->create('laporan.pdf', 10, 'application/pdf')]);
+
+        // The whole directory: under test Livewire re-creates a missing file by touching it.
+        FileUploadConfiguration::storage()->deleteDirectory(FileUploadConfiguration::directory());
+
+        $page->call('send')
+            ->assertHasErrors('uploads')
+            ->assertSet('uploads', [])
+            ->assertSet('prompt', 'Ringkas ini')
+            ->assertSee('Lampirkan lagi');
+
+        $this->assertSame(0, ChatMessage::count());
+    }
+
+    #[Test]
+    public function an_unexpected_failure_while_answering_becomes_a_retryable_message(): void
+    {
+        Http::fake(fn () => throw new \LogicException('bug di luar dugaan'));
+        Exceptions::fake();
+
+        $this->chatPage()
+            ->set('prompt', 'Halo')
+            ->call('send')
+            ->assertHasNoErrors()
+            ->assertSee('Terjadi kesalahan di server')
+            ->assertDontSee('bug di luar dugaan');
+
+        $messages = ChatConversation::first()->messages;
+
+        $this->assertSame(['user', 'assistant'], $messages->pluck('role')->all());
+        $this->assertTrue($messages[1]->is_error);
+        Exceptions::assertReported(\LogicException::class);
+    }
+
+    #[Test]
+    public function a_failed_summary_of_older_chats_does_not_cost_the_message_its_answer(): void
+    {
+        $older = $this->user->conversations()->create(['title' => 'Lama']);
+        $older->messages()->create(['role' => 'user', 'content' => 'Dulu']);
+        $older->messages()->create(['role' => 'assistant', 'content' => 'Jawaban dulu']);
+
+        Exceptions::fake();
+        Http::fake(function (Request $request) {
+            if (($request->data()['stream'] ?? false) === false && str_contains((string) json_encode($request->data()), 'meringkas')) {
+                throw new \LogicException('ringkasan rusak');
+            }
+
+            return Http::response(['choices' => [['message' => ['content' => 'Halo juga']]]]);
+        });
+
+        $this->chatPage()->set('prompt', 'Halo')->call('send')->assertSee('Halo juga');
+
+        Exceptions::assertReported(\LogicException::class);
+    }
+
+    #[Test]
+    public function a_lost_first_message_is_found_again_instead_of_sent_twice(): void
+    {
+        $this->fakeChat('Halo juga');
+        $this->chatPage()->set('prompt', 'Halo')->call('send');
+
+        // A second page that sent the same message and never saw the response.
+        $this->chatPage()
+            ->set('prompt', 'Halo')
+            ->call('recover', 0)
+            ->assertSet('conversationId', ChatConversation::first()->getKey())
+            ->assertSet('prompt', '')
+            ->assertDispatched('chat-recovered')
+            ->assertSee('Halo juga');
+
+        $this->assertSame(1, ChatConversation::count());
+    }
+
+    #[Test]
+    public function recovery_leaves_a_message_the_server_never_received_in_the_composer(): void
+    {
+        $this->fakeChat('Halo juga');
+        $this->chatPage()->set('prompt', 'Halo')->call('send');
+        $conversation = ChatConversation::first();
+
+        // New chat: the newest conversation opened with other words.
+        $this->chatPage()
+            ->set('prompt', 'Pesan lain')
+            ->call('recover', 0)
+            ->assertSet('conversationId', null)
+            ->assertSet('prompt', 'Pesan lain')
+            ->assertNotDispatched('chat-recovered');
+
+        // Existing chat: the page already showed its one message before sending.
+        $this->chatPage($conversation->getKey())
+            ->set('prompt', 'Halo')
+            ->call('recover', 1)
+            ->assertSet('prompt', 'Halo')
+            ->assertNotDispatched('chat-recovered');
+    }
+
+    #[Test]
+    public function a_lost_follow_up_message_is_found_by_counting_the_users_messages(): void
+    {
+        $this->fakeChat('Halo juga');
+        $this->chatPage()->set('prompt', 'Halo')->call('send');
+        $conversation = ChatConversation::first();
+        $conversation->messages()->create(['role' => 'user', 'content' => 'Lanjut']);
+
+        $this->chatPage($conversation->getKey())
+            ->set('prompt', 'Lanjut')
+            ->call('recover', 1)
+            ->assertSet('prompt', '')
+            ->assertDispatched('chat-recovered');
+    }
+
+    #[Test]
+    public function an_answer_still_being_written_elsewhere_is_waited_for(): void
+    {
+        $conversation = $this->user->conversations()->create(['title' => 'Lama']);
+        $conversation->messages()->create(['role' => 'user', 'content' => 'Halo']);
+
+        $this->chatPage($conversation->getKey())->assertDontSee('Jawaban masih disiapkan');
+
+        Cache::put('chat-busy:'.$conversation->getKey(), true, 60);
+
+        $this->chatPage($conversation->getKey())
+            ->assertSee('Jawaban masih disiapkan')
+            ->assertSeeHtml('wire:poll.3s')
+            // A lost retry adds no message, yet the page should stop offering a resend.
+            ->call('recover', 1)
+            ->assertDispatched('chat-recovered');
+
+        $conversation->messages()->create(['role' => 'assistant', 'content' => 'Halo juga']);
+
+        $this->chatPage($conversation->getKey())->assertDontSee('Jawaban masih disiapkan');
+    }
+
+    #[Test]
+    public function the_busy_flag_is_cleared_once_the_answer_is_stored(): void
+    {
+        $this->fakeChat('Halo juga');
+        $this->chatPage()->set('prompt', 'Halo')->call('send');
+
+        $this->assertFalse(Cache::has('chat-busy:'.ChatConversation::first()->getKey()));
     }
 }

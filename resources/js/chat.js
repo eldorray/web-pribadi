@@ -7,9 +7,17 @@
 
 const CHAT_COMPONENT = 'chat.page';
 
+/** Waits before each try to ask the server what became of a lost request. */
+const RECOVER_DELAYS = [1500, 4000, 8000];
+
 let chatInFlight = false;
 let pendingSubmission = null;
 let activeSubmission = null;
+let recovering = false;
+let recovered = false;
+// True between the first bytes of an answer and its end: a failure in that
+// window is a stream cut short, which never reaches the request's fail hook.
+let answerOpen = false;
 
 function chatRequestDetails(options) {
     try {
@@ -93,7 +101,7 @@ function submissionHasError(effects) {
 function registerChatRequestHooks() {
     if (!window.Livewire) return;
 
-    window.Livewire.hook('request', ({ options, fail }) => {
+    window.Livewire.hook('request', ({ options, respond, fail }) => {
         const details = chatRequestDetails(options);
         if (!details.isChat) return;
 
@@ -108,12 +116,33 @@ function registerChatRequestHooks() {
         }
 
         if (isGeneratingRequest(details)) {
-            fail(() => {
+            answerOpen = false;
+            respond(({ status } = {}) => {
+                answerOpen = status === 200;
+            });
+
+            fail(({ status, preventDefault } = {}) => {
+                // Read before finishSubmission() forgets the submission.
+                const shown = shownUserMessages();
+
+                answerOpen = false;
                 finishSubmission(false);
                 showComposerUploads();
                 chatInFlight = false;
                 setChatBusy(false);
+
+                // No status is a dropped connection; 5xx is usually a server in
+                // front of PHP giving up on a long answer. Either way PHP may
+                // have finished the work, so ask instead of showing an error page.
+                if (!status || status >= 500) {
+                    preventDefault?.();
+                    recoverLostRequest(shown, chatComponentId());
+                }
             });
+        }
+
+        if (details.methods.includes('recover')) {
+            fail(({ preventDefault } = {}) => preventDefault?.());
         }
     });
 
@@ -124,13 +153,22 @@ function registerChatRequestHooks() {
         if (!methods.some((method) => method === 'send' || method === 'retry')) return;
 
         succeed(({ effects }) => {
+            answerOpen = false;
+            showNotice('');
             finishSubmission(!submissionHasError(effects));
             // After the morph: accepted chips are gone by then, rejected ones must return.
             requestAnimationFrame(showComposerUploads);
         });
         fail(() => {
+            const shown = shownUserMessages();
+
             finishSubmission(false);
             showComposerUploads();
+
+            if (answerOpen) {
+                answerOpen = false;
+                recoverLostRequest(shown, component.id);
+            }
         });
 
         respond(() => {
@@ -138,6 +176,63 @@ function registerChatRequestHooks() {
             setChatBusy(false);
         });
     });
+}
+
+function showNotice(text) {
+    document.querySelectorAll('[data-chat-notice]').forEach((notice) => {
+        notice.textContent = text;
+        notice.hidden = text === '';
+    });
+}
+
+function chatComponentId() {
+    return window.Livewire?.all?.().find((component) => component.name === CHAT_COMPONENT)?.id;
+}
+
+/** The user's messages on screen before the send in progress, if there is one. */
+function shownUserMessages() {
+    return activeSubmission?.savedBefore ?? document.querySelectorAll('.chat-bubble').length;
+}
+
+/**
+ * A send or retry got no usable response. The server may still have saved the
+ * message and be writing the answer, so ask it before offering a second send:
+ * that would store the message twice.
+ */
+async function recoverLostRequest(shown, componentId) {
+    if (recovering) return;
+
+    recovering = true;
+    recovered = false;
+    showNotice('Koneksi ke server terputus. Memeriksa apakah pesan sudah sampai…');
+
+    for (const delay of RECOVER_DELAYS) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+
+        const wire = window.Livewire?.find?.(componentId);
+
+        // The user moved to another page meanwhile; that page has its own state.
+        if (!wire) {
+            recovering = false;
+            showNotice('');
+
+            return;
+        }
+
+        try {
+            await wire.recover(shown);
+        } catch (_) {
+            continue;
+        }
+
+        recovering = false;
+        showNotice(recovered ? '' : 'Permintaan terakhir tidak sampai ke server. Coba kirim lagi.');
+
+        return;
+    }
+
+    recovering = false;
+    showNotice('Server belum merespons. Periksa koneksi internet, lalu coba kirim lagi.');
 }
 
 /**
@@ -393,6 +488,17 @@ function registerConversationListener() {
         const url = new URL(window.location.href);
         url.pathname = `/chat/${id}`;
         window.history.replaceState({}, '', url.toString());
+    });
+
+    // The server found the lost message: nothing is left to send again.
+    window.addEventListener('chat-recovered', () => {
+        recovered = true;
+
+        const textarea = document.querySelector('[data-chat-input]');
+        if (!(textarea instanceof HTMLTextAreaElement)) return;
+
+        textarea.value = '';
+        autoGrow(textarea);
     });
 
     window.addEventListener('chat-focus-composer', () => {

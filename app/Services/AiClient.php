@@ -38,10 +38,40 @@ class AiClient
 
     private const CONNECT_TIMEOUT = 10;
 
+    /**
+     * How long one read of a stream may wait before the loop looks up again.
+     * A provider can be quiet for much longer than this while a model thinks.
+     */
+    private const READ_WAIT = 10;
+
+    /** Seconds between two calls to the idle callback. */
+    private const IDLE_EVERY = 10;
+
     /** Provider word timings are grouped into lines of this many seconds. */
     private const TRANSCRIPT_LINE_SECONDS = 30;
 
     private const UNREACHABLE = 'Tidak bisa menghubungi penyedia AI (koneksi gagal atau waktu habis). Periksa base URL lalu coba lagi.';
+
+    /** @var (callable(): void)|null */
+    private $onIdle = null;
+
+    private float $lastIdle = 0.0;
+
+    /**
+     * Have $callback called every few seconds while a provider call is in
+     * progress, whether or not anything has arrived yet. The chat page uses it
+     * to keep its own response moving: a web server in front of PHP gives up on
+     * a request that stays silent for too long.
+     *
+     * @param  (callable(): void)|null  $callback
+     */
+    public function onIdle(?callable $callback): static
+    {
+        $this->onIdle = $callback;
+        $this->lastIdle = microtime(true);
+
+        return $this;
+    }
 
     public static function setApiKey(string $plain): void
     {
@@ -408,9 +438,9 @@ class AiClient
     private function streamChat(array $payload, callable $onDelta, ?callable $shouldStop): array
     {
         $response = $this->send(fn () => $this->request()
-            // Without read_timeout PHP gives up after default_socket_timeout
-            // (60s), shorter than a reasoning model can stay silent.
-            ->withOptions(['stream' => true, 'read_timeout' => self::TIMEOUT])
+            // A short read wait, so a silent provider cannot hold the loop
+            // below; lines() keeps waiting up to TIMEOUT in total.
+            ->withOptions(['stream' => true, 'read_timeout' => self::READ_WAIT])
             ->post('/chat/completions', $payload));
 
         if (! $response->successful()) {
@@ -425,7 +455,8 @@ class AiClient
 
         try {
             foreach ($this->lines($body) as $line) {
-                if (str_starts_with($line, 'data:')) {
+                // A null line: nothing arrived for a while, and nothing went wrong.
+                if ($line !== null && str_starts_with($line, 'data:')) {
                     $sawEvent = true;
                     $data = trim(substr($line, 5));
 
@@ -454,12 +485,14 @@ class AiClient
                             $onDelta($delta);
                         }
                     }
-                } elseif (! $sawEvent && ! str_starts_with($line, ':')) {
+                } elseif ($line !== null && ! $sawEvent && ! str_starts_with($line, ':')) {
                     $unframed .= $line;
                 }
 
-                // Checked on every line, keep-alives included, so a stop works
-                // while a model is still thinking and has sent no text.
+                $this->idle();
+
+                // Checked on every line and every quiet interval, so a stop
+                // works while a model is still thinking and has sent no text.
                 if ($shouldStop !== null && $shouldStop()) {
                     $truncated = true;
                     break;
@@ -474,6 +507,8 @@ class AiClient
             }
 
             return ['content' => $content, 'truncated' => true];
+        } finally {
+            $this->hangUp($body);
         }
 
         // Some gateways ignore stream:true and answer with one plain JSON body.
@@ -502,27 +537,115 @@ class AiClient
 
     /**
      * Trimmed lines of a response body as they arrive, including a last line
-     * that has no trailing newline.
+     * that has no trailing newline. A null stands for a quiet interval: the
+     * read gave up waiting, but the provider is still there.
      *
-     * @return Generator<int, string>
+     * @return Generator<int, string|null>
+     *
+     * @throws RuntimeException when the connection drops, or stays silent for TIMEOUT seconds
      */
     private function lines(StreamInterface $body): Generator
     {
         $buffer = '';
+        $silent = 0.0;
 
-        while (! $body->eof()) {
-            $buffer .= $body->read(1024);
+        do {
+            $started = microtime(true);
+
+            try {
+                $chunk = $this->readAvailable($body);
+            } catch (RuntimeException $e) {
+                $waited = microtime(true) - $started;
+
+                // Over TLS `timed_out` stays set after the first timeout, so a
+                // read that failed at once is a broken connection, not a wait.
+                if (! $body->getMetadata('timed_out') || $body->getMetadata('eof') || $waited < 1.0) {
+                    throw $e;
+                }
+
+                $silent += $waited;
+
+                if ($silent >= self::TIMEOUT) {
+                    throw $e;
+                }
+
+                yield null;
+
+                continue;
+            }
+
+            if ($chunk === '') {
+                // eof() asks the socket, where the flag below only remembers.
+                if ($body->eof()) {
+                    break;
+                }
+
+                continue;
+            }
+
+            $silent = 0.0;
+            $buffer .= $chunk;
 
             while (($pos = strpos($buffer, "\n")) !== false) {
                 yield trim(substr($buffer, 0, $pos));
 
                 $buffer = substr($buffer, $pos + 1);
             }
-        }
+        } while (! $body->getMetadata('eof'));
 
         if (trim($buffer) !== '') {
             yield trim($buffer);
         }
+    }
+
+    /**
+     * Whatever has arrived, without waiting for more. Asking a live response
+     * for a fixed number of bytes blocks until that many are there, because
+     * PHP fills the request through its chunked-encoding filter; the answer
+     * would reach the page in bursts and a stop would wait for the next one.
+     */
+    private function readAvailable(StreamInterface $body): string
+    {
+        // A body that is already complete (a buffered response) cannot block.
+        if ($body->isSeekable()) {
+            return $body->read(8192);
+        }
+
+        $chunk = $body->read(1);
+        $waiting = (int) $body->getMetadata('unread_bytes');
+
+        return $chunk !== '' && $waiting > 0 ? $chunk.$body->read($waiting) : $chunk;
+    }
+
+    /**
+     * Drop the connection to the provider. Merely closing the stream waits for
+     * the rest of the answer, which is exactly what a stop is meant to avoid.
+     */
+    private function hangUp(StreamInterface $body): void
+    {
+        $socket = $body->detach();
+
+        if (is_resource($socket)) {
+            @stream_socket_shutdown($socket, STREAM_SHUT_RDWR);
+            @fclose($socket);
+        }
+    }
+
+    /** Call the idle callback, at most once every IDLE_EVERY seconds. */
+    private function idle(): void
+    {
+        if ($this->onIdle === null) {
+            return;
+        }
+
+        $now = microtime(true);
+
+        if ($now - $this->lastIdle < self::IDLE_EVERY) {
+            return;
+        }
+
+        $this->lastIdle = $now;
+        ($this->onIdle)();
     }
 
     /**
@@ -783,11 +906,16 @@ class AiClient
             throw new AiException('API key belum diatur di admin.');
         }
 
-        return Http::baseUrl(self::baseUrl())
+        $request = Http::baseUrl(self::baseUrl())
             ->withToken(trim($key))
             ->acceptJson()
             ->timeout(self::TIMEOUT)
             ->connectTimeout(self::CONNECT_TIMEOUT);
+
+        // cURL reports progress about once a second, also while it only waits.
+        return $this->onIdle === null
+            ? $request
+            : $request->withOptions(['progress' => fn () => $this->idle()]);
     }
 
     /**

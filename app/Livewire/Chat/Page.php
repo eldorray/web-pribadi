@@ -19,6 +19,7 @@ use Illuminate\Support\Str;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
+use Throwable;
 
 /**
  * The whole /chat page: conversation list, message thread, composer.
@@ -37,6 +38,15 @@ class Page extends Component
      * readable provider error rather than silently losing the document.
      */
     private const HISTORY_CHARS = 400000;
+
+    /**
+     * How long a conversation counts as being answered without a new sign of
+     * life. Short, so an answer whose process died stops being waited for.
+     */
+    private const BUSY_SECONDS = 60;
+
+    /** How far back recover() looks for a new chat whose response was lost. */
+    private const RECOVER_MINUTES = 10;
 
     /** @var array<string, array{label: string, hint: string}> */
     private const IMAGE_SIZES = [
@@ -62,6 +72,8 @@ class Page extends Component
     /** @var array<int, TemporaryUploadedFile> */
     public array $uploads = [];
 
+    private ?AiClient $client = null;
+
     public function mount(?ChatConversation $conversation = null): void
     {
         if ($conversation !== null) {
@@ -80,6 +92,12 @@ class Page extends Component
     public function send(): void
     {
         Cache::forget($this->chatUser()->stopCacheKey());
+
+        if ($this->dropMissingUploads()) {
+            $this->addError('uploads', 'Lampiran sebelumnya sudah tidak tersedia. Lampirkan lagi, lalu kirim.');
+
+            return;
+        }
 
         $this->validate([
             'prompt' => ['nullable', 'string', 'max:20000'],
@@ -119,7 +137,17 @@ class Page extends Component
             return;
         }
 
-        $attachments = $this->storeUploads();
+        // Reading a long PDF counts against the time limit, as the answer does.
+        @set_time_limit(180);
+
+        try {
+            $attachments = $this->storeUploads();
+        } catch (Throwable $e) {
+            report($e);
+            $this->addError('uploads', 'Lampiran tidak bisa disimpan di server. Coba lagi.');
+
+            return;
+        }
 
         $conversation = $this->conversation();
         $isNew = $conversation->wasRecentlyCreated;
@@ -149,7 +177,14 @@ class Page extends Component
         }
 
         if ($opening && ! $this->imageMode) {
-            (new ChatRecall)->refreshSummaries($this->chatUser(), $conversation);
+            $this->beat($conversation);
+
+            try {
+                (new ChatRecall($this->client($conversation)))->refreshSummaries($this->chatUser(), $conversation);
+            } catch (Throwable $e) {
+                // Summaries are a courtesy; the message itself still gets its answer.
+                report($e);
+            }
         }
 
         $this->respond($conversation, $model);
@@ -172,6 +207,47 @@ class Page extends Component
         }
 
         $this->respond($conversation, $model);
+    }
+
+    /**
+     * The page calls this when a send got no usable response: the connection
+     * dropped, or a server in front of PHP gave up waiting. PHP often carried
+     * on regardless, so the message may be saved and its answer under way.
+     * Without this the page would offer the same message for sending again.
+     *
+     * $shownUserMessages is how many of the user's messages the page showed
+     * before it sent, which tells a new message from an older identical one.
+     */
+    public function recover(int $shownUserMessages = 0): void
+    {
+        if ($this->conversationId !== null) {
+            $conversation = $this->chatUser()->conversations()->find($this->conversationId);
+            $delivered = $conversation !== null
+                && $conversation->messages()->where('role', 'user')->count() > max(0, $shownUserMessages);
+        } else {
+            $conversation = $this->chatUser()->conversations()
+                ->where('created_at', '>=', now()->subMinutes(self::RECOVER_MINUTES))
+                ->latest('id')
+                ->first();
+            $delivered = $conversation !== null && $this->openedWithThisMessage($conversation);
+        }
+
+        if (! $delivered) {
+            // A retry adds no message, but its answer may still be under way.
+            if ($conversation !== null && $this->conversationId !== null && Cache::has(self::busyKey($conversation))) {
+                $this->dispatch('chat-recovered');
+            }
+
+            return;
+        }
+
+        $this->conversationId = $conversation->getKey();
+        $this->prompt = '';
+        $this->uploads = [];
+        $this->resetErrorBag();
+
+        $this->dispatch('chat-conversation', id: $conversation->getKey());
+        $this->dispatch('chat-recovered');
     }
 
     public function removeUpload(int $index): void
@@ -276,11 +352,13 @@ class Page extends Component
         @set_time_limit(180);
 
         try {
-            $context = (new ChatRecall)->summarize($source, detailed: true);
+            $context = (new ChatRecall($this->client($source)))->summarize($source, detailed: true);
         } catch (AiException $e) {
             $this->addError('prompt', $e->getMessage());
 
             return;
+        } finally {
+            Cache::forget(self::busyKey($source));
         }
 
         if ($context === null) {
@@ -329,6 +407,10 @@ class Page extends Component
         return view('livewire.chat.page', [
             'chatUser' => $chatUser,
             'conversation' => $conversation,
+            // An answer still being written by a request this page lost touch with.
+            'generating' => $conversation !== null
+                && $conversation->messages->last()?->role === 'user'
+                && Cache::has(self::busyKey($conversation)),
             'conversations' => $chatUser->conversations()->orderByDesc('updated_at')->take(50)->get(),
             'models' => $this->imageMode
                 ? AiModel::image()->orderByDesc('is_default')->orderBy('label')->get()
@@ -343,8 +425,9 @@ class Page extends Component
     // ── Internals ───────────────────────────────────────────────────────────
 
     /**
-     * Call the provider for the newest state of a conversation and store the
-     * answer (or the readable failure) as the next assistant message.
+     * Answer the newest state of a conversation. Whatever goes wrong ends up
+     * in the thread as a message with a retry button: the user's message is
+     * already saved, so an error page here would leave it without any reply.
      */
     private function respond(ChatConversation $conversation, AiModel $model): void
     {
@@ -352,7 +435,26 @@ class Page extends Component
         @set_time_limit(180);
         ignore_user_abort(true);
 
-        $client = new AiClient;
+        $this->beat($conversation);
+
+        try {
+            $this->answer($conversation, $model);
+        } catch (Throwable $e) {
+            report($e);
+            $this->storeError($conversation, 'Terjadi kesalahan di server saat menyiapkan jawaban. Coba lagi.');
+        } finally {
+            Cache::forget(self::busyKey($conversation));
+            Cache::forget($this->chatUser()->stopCacheKey());
+        }
+    }
+
+    /**
+     * Call the provider and store the answer (or the readable failure) as the
+     * next assistant message.
+     */
+    private function answer(ChatConversation $conversation, AiModel $model): void
+    {
+        $client = $this->client($conversation);
         $chatUser = $this->chatUser();
 
         if ($this->imageMode) {
@@ -444,8 +546,6 @@ class Page extends Component
             $this->storeError($conversation, $e->getMessage());
 
             return;
-        } finally {
-            Cache::forget($chatUser->stopCacheKey());
         }
 
         ['content' => $content, 'facts' => $facts] = ChatRecall::extract($result['content']);
@@ -471,6 +571,67 @@ class Page extends Component
         $conversation->touch();
     }
 
+    /**
+     * One client per request, wired to beat() while it waits on the provider.
+     */
+    private function client(ChatConversation $conversation): AiClient
+    {
+        return $this->client ??= (new AiClient)->onIdle(fn () => $this->beat($conversation));
+    }
+
+    /**
+     * A sign of life, for two listeners. The cache flag tells a page that lost
+     * this request that its answer is still coming. The empty chunk keeps the
+     * response moving: a web server or CDN in front of PHP answers 5xx for a
+     * request that stays silent too long, though PHP itself is doing fine.
+     */
+    private function beat(ChatConversation $conversation): void
+    {
+        Cache::put(self::busyKey($conversation), true, self::BUSY_SECONDS);
+
+        if (AiClient::streamingEnabled()) {
+            $this->stream('', el: '#chat-stream');
+        }
+    }
+
+    private static function busyKey(ChatConversation $conversation): string
+    {
+        return 'chat-busy:'.$conversation->getKey();
+    }
+
+    /**
+     * Forget attachments whose temporary file is gone, and say whether any were.
+     * It goes when a send stores it, so a page that never heard back from that
+     * send still lists a file the server can no longer read.
+     */
+    private function dropMissingUploads(): bool
+    {
+        $present = array_values(array_filter(
+            $this->uploads,
+            fn ($upload): bool => $upload instanceof TemporaryUploadedFile && $upload->exists(),
+        ));
+
+        $dropped = count($present) !== count($this->uploads);
+        $this->uploads = $present;
+
+        return $dropped;
+    }
+
+    /** Whether a conversation starts with the message still sitting in the composer. */
+    private function openedWithThisMessage(ChatConversation $conversation): bool
+    {
+        $first = $conversation->messages()->where('role', 'user')->first();
+
+        if ($first === null || trim((string) $first->content) !== trim($this->prompt)) {
+            return false;
+        }
+
+        $sent = array_column((array) $first->attachments, 'name');
+        $waiting = array_map(fn (TemporaryUploadedFile $upload): string => $upload->getClientOriginalName(), $this->uploads);
+
+        return $sent === $waiting;
+    }
+
     /** The picture a follow-up request would change, if its file still exists. */
     private function lastGeneratedImage(ChatConversation $conversation): ?ChatMessage
     {
@@ -480,8 +641,12 @@ class Page extends Component
     }
 
     /**
-     * True once the tab is gone or the stop button was pressed. The cache is
-     * consulted at most four times a second because this runs per stream line.
+     * True once the stop button was pressed. The cache is consulted at most
+     * four times a second because this runs per stream line.
+     *
+     * A closed connection is deliberately not a stop: it is as often a phone
+     * losing signal or a gateway timing out as a closed tab, and the page asks
+     * for the answer again through recover() once it is back.
      *
      * @return callable(): bool
      */
@@ -491,10 +656,6 @@ class Page extends Component
         $nextCheck = 0.0;
 
         return function () use ($key, &$nextCheck): bool {
-            if (connection_aborted() === 1) {
-                return true;
-            }
-
             $now = microtime(true);
 
             if ($now < $nextCheck) {

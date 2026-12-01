@@ -196,6 +196,15 @@
                 <span class="chat-thinking__dots" aria-hidden="true"><span></span><span></span><span></span></span>
                 <span>{{ $imageMode ? 'Sedang membuat gambar…' : 'Sedang berpikir…' }}</span>
             </div>
+
+            {{-- The request that is writing this answer lost its page (a dropped
+                 connection, a gateway timeout), so the page asks until it lands. --}}
+            @if ($generating)
+                <div class="chat-thinking chat-thinking--resumed" role="status" wire:poll.3s>
+                    <span class="chat-thinking__dots" aria-hidden="true"><span></span><span></span><span></span></span>
+                    <span>Jawaban masih disiapkan…</span>
+                </div>
+            @endif
         </div>
 
         {{-- ── Composer ─────────────────────────────────────────────────── --}}
@@ -306,6 +315,9 @@
                     @endunless
                 </div>
             </form>
+
+            {{-- Filled in by chat.js when a send gets no response from the server. --}}
+            <p class="chat-composer__hint" data-chat-notice role="status" wire:ignore hidden></p>
 
             @error('prompt')
                 <p class="chat-composer__error">{{ $message }}</p>

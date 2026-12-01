@@ -485,6 +485,53 @@ class AiClientTest extends TestCase
         (new AiClient)->transcribe($this->audioFile(), 'voice');
     }
 
+    #[Test]
+    public function a_read_that_times_out_is_a_quiet_provider_not_a_failure(): void
+    {
+        // A model that thinks before it writes: one read gives up waiting,
+        // the next one brings the answer.
+        $reads = 0;
+        $answer = 'data: '.json_encode(['choices' => [['delta' => ['content' => 'Sudah']]]])."\n\ndata: [DONE]\n\n";
+
+        $body = FnStream::decorate(Utils::streamFor(''), [
+            'read' => function () use (&$reads, $answer) {
+                if (++$reads === 1) {
+                    usleep(1_050_000);
+
+                    throw new RuntimeException('Unable to read from stream');
+                }
+
+                return $answer;
+            },
+            'getMetadata' => fn (?string $key = null) => match ($key) {
+                'timed_out' => true,
+                'eof' => $reads > 1,
+                default => null,
+            },
+        ]);
+
+        Http::fake(['ai.test/*' => fn () => Create::promiseFor(new Psr7Response(200, [], $body))]);
+
+        $beats = 0;
+        $stopChecks = 0;
+        $client = (new AiClient)->onIdle(function () use (&$beats): void {
+            $beats++;
+        });
+
+        // As if the last sign of life was long ago; the callback is rate limited.
+        (new \ReflectionProperty($client, 'lastIdle'))->setValue($client, 0.0);
+
+        $result = $client->chat([['role' => 'user', 'content' => 'x']], 'm', null, fn () => null, function () use (&$stopChecks): bool {
+            $stopChecks++;
+
+            return false;
+        });
+
+        $this->assertSame(['content' => 'Sudah', 'truncated' => false], $result);
+        $this->assertSame(1, $beats);
+        $this->assertGreaterThanOrEqual(2, $stopChecks, 'The stop button has to work while nothing arrives.');
+    }
+
     /** A body that hands out $first, then fails the way a dropped socket does. */
     private function fakeStreamBody(string $first): void
     {
