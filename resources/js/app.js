@@ -1,5 +1,6 @@
 import './chat';
 import './grading';
+import './ui-moments';
 
 /**
  * Trigger blur-reveal on elements that scroll into view.
@@ -49,6 +50,10 @@ function setupTyped() {
 
     const tick = () => {
         if (!el.isConnected) return;
+        if (document.documentElement.dataset.motionPaused === 'true') {
+            setTimeout(tick, 600);
+            return;
+        }
 
         let delay = deleting ? 35 : 70;
         if (deleting && length === 0) {

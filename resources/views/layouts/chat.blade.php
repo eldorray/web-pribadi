@@ -10,8 +10,8 @@
     <meta name="robots" content="noindex, nofollow" />
     <meta name="csrf-token" content="{{ csrf_token() }}" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f5" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f10" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0c" />
     <title>{{ $title ?? 'Chat' }} · {{ config('app.name') }}</title>
 
     @if (!empty($favicon))
@@ -36,6 +36,9 @@
             const restoreHtmlClasses = () => {
                 try {
                     document.documentElement.classList.toggle('dark', localStorage.getItem('color-scheme') === 'dark');
+                    if (localStorage.getItem('ui-motion-paused') === 'true') {
+                        document.documentElement.dataset.motionPaused = 'true';
+                    }
                 } catch (_) {}
 
                 window.chatSidebarCollapsed();

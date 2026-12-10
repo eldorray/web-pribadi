@@ -15,7 +15,7 @@
     </p>
 
     <div class="chat-grading__columns">
-        <section class="chat-grading__panel" aria-labelledby="instructions-heading">
+        <section class="chat-grading__panel" data-spotlight aria-labelledby="instructions-heading">
             <h2 id="instructions-heading" class="chat-grading__heading">Instruksi pribadi</h2>
 
             <form wire:submit="saveInstructions" class="chat-grading__form">
@@ -64,7 +64,7 @@
             </ul>
         </section>
 
-        <section class="chat-grading__panel" aria-labelledby="summaries-heading">
+        <section class="chat-grading__panel" data-spotlight aria-labelledby="summaries-heading">
             <h2 id="summaries-heading" class="chat-grading__heading">Ringkasan percakapan</h2>
 
             <label class="chat-grading__check">

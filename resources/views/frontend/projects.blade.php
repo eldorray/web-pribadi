@@ -1,12 +1,12 @@
 <x-layouts.frontend :settings="$settings" :socialLinks="$socialLinks" :title="'Karya — ' . ($settings['site_name'] ?? 'Portfolio')">
-    <section class="pf-panel pf-page-intro">
-        <a href="{{ route('home') }}" class="pf-back"><x-icon name="arrow_back" :size="16" /> Kembali ke beranda</a>
+    <section class="pf-page-intro">
+        <a href="{{ route('home') }}" class="pf-back"><x-icon name="arrow_back" :size="15" /> Kembali ke beranda</a>
         <div class="pf-page-intro__row"><h1>Karya & eksperimen.</h1><p>Produk digital di persimpangan pendidikan, desain, dan teknologi.</p></div>
     </section>
 
     <section class="pf-catalog" aria-label="Katalog karya">
         <div class="pf-filter-bar">
-            <nav class="pf-filters" aria-label="Filter kategori karya">
+            <nav class="pf-filters" aria-label="Filter kategori karya" data-flip-tabs="pf-filter">
                 <a href="{{ route('projects') }}" @class(['pf-filter', 'is-active' => !request('category') || request('category') === 'all']) @if(!request('category') || request('category') === 'all') aria-current="true" @endif>Semua <span>{{ $totalProjects }}</span></a>
                 @foreach ($categories as $category)
                     <a href="{{ route('projects', ['category' => $category]) }}" @class(['pf-filter', 'is-active' => request('category') === $category]) @if(request('category') === $category) aria-current="true" @endif>{{ $category }}</a>

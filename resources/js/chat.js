@@ -1,3 +1,5 @@
+import { launchPlaneIcon } from './ui-moments';
+
 /**
  * Chat UI behaviour: composer, code copy buttons, auto-scroll, stop button.
  *
@@ -532,6 +534,9 @@ function setupComposer(root = document) {
                 return;
             }
 
+            const sendIcon = form.querySelector('[data-chat-send] svg');
+            if (textarea.value.trim() !== '') launchPlaneIcon(sendIcon);
+
             const pointerInitiated = event.submitter instanceof HTMLElement;
 
             // Livewire reads deferred input changes in a microtask immediately
@@ -577,18 +582,25 @@ function setupCopyButtons(root = document) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'chat-copy';
-        button.textContent = 'Salin';
+        button.innerHTML =
+            '<svg class="chat-copy__check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>' +
+            '<span class="chat-copy__swap"><span class="chat-copy__idle">Salin</span><span class="chat-copy__done">Tersalin</span></span>';
+
+        let timer = 0;
 
         button.addEventListener('click', async () => {
+            const doneLabel = button.querySelector('.chat-copy__done');
             try {
                 await navigator.clipboard.writeText(code.textContent ?? '');
-                button.textContent = 'Tersalin';
+                if (doneLabel) doneLabel.textContent = 'Tersalin';
             } catch (_) {
-                button.textContent = 'Gagal';
+                if (doneLabel) doneLabel.textContent = 'Gagal';
             }
 
-            setTimeout(() => {
-                button.textContent = 'Salin';
+            button.classList.add('is-copied');
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                button.classList.remove('is-copied');
             }, 1600);
         });
 

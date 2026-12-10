@@ -32,8 +32,9 @@
             </div>
             <div class="pf-form-actions">
                 <p>* Semua kolom wajib diisi.<br />Informasi Anda tidak dipublikasikan.</p>
-                <button type="submit" class="pf-button" wire:loading.attr="disabled" wire:target="submit">
-                    <span wire:loading.remove wire:target="submit">Kirim pesan</span><span wire:loading wire:target="submit" role="status">Mengirim…</span><x-icon name="arrow_outward" :size="19" />
+                <button type="submit" class="pf-button" data-plane-btn wire:loading.attr="disabled" wire:target="submit">
+                    <span wire:loading.remove wire:target="submit">Kirim pesan</span><span wire:loading wire:target="submit" role="status">Mengirim…</span>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
                 </button>
             </div>
         </form>

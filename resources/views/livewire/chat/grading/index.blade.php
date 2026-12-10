@@ -15,7 +15,7 @@
     </p>
 
     <div class="chat-grading__columns">
-        <section class="chat-grading__panel" aria-labelledby="batches-heading">
+        <section class="chat-grading__panel" data-spotlight aria-labelledby="batches-heading">
             <h2 id="batches-heading" class="chat-grading__heading">Sesi penilaian <span class="chat-grading__count">{{ $batches->count() }}</span></h2>
 
             <ul class="chat-grading__list">
@@ -78,7 +78,7 @@
             </form>
         </section>
 
-        <section class="chat-grading__panel" aria-labelledby="rubrics-heading">
+        <section class="chat-grading__panel" data-spotlight aria-labelledby="rubrics-heading">
             <h2 id="rubrics-heading" class="chat-grading__heading">Rubrik <span class="chat-grading__count">{{ $rubrics->count() }}</span></h2>
 
             <ul class="chat-grading__list">

@@ -152,26 +152,26 @@
 
                     <div class="chat-starters" aria-label="Contoh permintaan">
                         @if ($imageMode)
-                            <button type="button"
+                            <button type="button" data-spotlight
                                 wire:click='useStarter("Buat flyer PPDB sekolah yang modern, warna hijau dan emas, judul besar PENERIMAAN PESERTA DIDIK BARU", "image")'>
                                 <span>Flyer PPDB</span><small>Poster promosi sekolah</small>
                             </button>
-                            <button type="button"
+                            <button type="button" data-spotlight
                                 wire:click='useStarter("Buat visual marketing untuk website absensi sekolah, tampilkan dashboard pada laptop dan ponsel", "image")'>
                                 <span>Visual marketing</span><small>Grafis untuk web</small>
                             </button>
-                            <button type="button"
+                            <button type="button" data-spotlight
                                 wire:click='useStarter("Buat ilustrasi ruang kelas modern yang hangat dengan siswa Indonesia sedang belajar", "image")'>
                                 <span>Ilustrasi kelas</span><small>Suasana pendidikan</small>
                             </button>
                         @else
-                            <button type="button" wire:click='useStarter("Bantu saya menyusun pengumuman yang ringkas dan profesional")'>
+                            <button type="button" data-spotlight wire:click='useStarter("Bantu saya menyusun pengumuman yang ringkas dan profesional")'>
                                 <span>Tulis pengumuman</span><small>Rapi dan profesional</small>
                             </button>
-                            <button type="button" wire:click='useStarter("Ringkas dokumen ini dan ambil poin pentingnya")'>
+                            <button type="button" data-spotlight wire:click='useStarter("Ringkas dokumen ini dan ambil poin pentingnya")'>
                                 <span>Ringkas dokumen</span><small>Lampirkan PDF atau DOCX</small>
                             </button>
-                            <button type="button"
+                            <button type="button" data-spotlight
                                 wire:click='useStarter("Buat flyer PPDB sekolah yang modern", "image")'>
                                 <span>Buat gambar</span><small>Flyer, poster, ilustrasi</small>
                             </button>
@@ -307,7 +307,7 @@
                     {{-- Last in the toolbar, so the tab order follows what is on screen. --}}
                     <button type="submit" class="chat-send" data-chat-send
                         aria-label="Kirim" title="Kirim">
-                        <x-icon name="arrow_upward" :size="18" />
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
                     </button>
                     {{-- Image generation is one blocking call; it cannot be interrupted. --}}
                     @unless ($imageMode)

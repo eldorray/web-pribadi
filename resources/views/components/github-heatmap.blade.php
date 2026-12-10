@@ -3,7 +3,7 @@
     $data = $username ? \App\Services\GithubContributions::fetch($username) : null;
 @endphp
 @if ($username)
-    <section class="pf-panel pf-github" aria-labelledby="github-title">
+    <section class="pf-panel pf-github" data-spotlight aria-labelledby="github-title">
         <div class="pf-github__heading">
             <h2 id="github-title">GitHub Contributions</h2>
             <a href="https://github.com/{{ $username }}" target="_blank" rel="noopener noreferrer" class="pf-text-link"><span>&#64;{{ $username }}</span> <x-icon name="arrow_outward" :size="13" /></a>

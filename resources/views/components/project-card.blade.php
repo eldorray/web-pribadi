@@ -1,5 +1,5 @@
 @props(['project', 'index' => 1])
-<article class="pf-project">
+<article class="pf-project" data-spotlight>
     @if ($project->link)
         <a class="pf-project__image" href="{{ $project->link }}" target="_blank" rel="noopener noreferrer" aria-label="Lihat proyek {{ $project->title }} (tab baru)">
     @else

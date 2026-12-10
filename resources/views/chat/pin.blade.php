@@ -1,6 +1,6 @@
 @component('layouts.chat', ['title' => 'Masuk'])
     <div class="chat-pin">
-        <div class="chat-pin__card">
+        <div class="chat-pin__card" data-spotlight>
             <div class="chat-pin__mark" aria-hidden="true">
                 <x-icon name="lock" :size="22" />
             </div>

@@ -3,12 +3,12 @@
         $displayName = trim(explode(',', $settings['hero_title_2'] ?? $settings['site_name'] ?? 'Fahmie Al Khudhorie')[0]);
         $portrait = ($settings['about_page_portrait'] ?? '') ?: ($settings['about_portrait'] ?? '');
     @endphp
-    <section class="pf-panel pf-page-intro">
-        <a href="{{ route('home') }}" class="pf-back"><x-icon name="arrow_back" :size="16" /> Kembali ke beranda</a>
+    <section class="pf-page-intro">
+        <a href="{{ route('home') }}" class="pf-back"><x-icon name="arrow_back" :size="15" /> Kembali ke beranda</a>
         <div class="pf-page-intro__row"><h1>Di balik karya.</h1><p>Mengenal lebih dekat perjalanan, cara berpikir, dan hal-hal yang saya kerjakan.</p></div>
     </section>
 
-    <section class="pf-panel pf-profile">
+    <section class="pf-panel pf-profile" data-spotlight>
         <div class="pf-profile__portrait">
             @if ($portrait)
                 <img src="{{ $portrait }}" alt="Potret {{ $displayName }}" width="480" height="560" fetchpriority="high" decoding="async" />
@@ -32,15 +32,15 @@
     </section>
 
     <section class="pf-stats" aria-label="Perjalanan dalam angka">
-        <div class="pf-panel pf-stat"><strong>{{ $settings['about_page_years'] ?? '3+' }}</strong><span>Tahun berkarya</span><span class="pf-stat__index" aria-hidden="true">01</span></div>
-        <div class="pf-panel pf-stat"><strong>{{ $settings['about_page_projects'] ?? '10+' }}</strong><span>Proyek dikerjakan</span><span class="pf-stat__index" aria-hidden="true">02</span></div>
-        <div class="pf-panel pf-stat"><strong>{{ $settings['stat_3_value'] ?? '—' }}</strong><span>{{ $settings['stat_3_label'] ?? 'Jangkauan kolaborasi' }}</span><span class="pf-stat__index" aria-hidden="true">03</span></div>
+        <div class="pf-panel pf-stat" data-spotlight><strong data-odometer>{{ $settings['about_page_years'] ?? '3+' }}</strong><span>Tahun berkarya</span><span class="pf-stat__index" aria-hidden="true">01</span></div>
+        <div class="pf-panel pf-stat" data-spotlight><strong data-odometer>{{ $settings['about_page_projects'] ?? '10+' }}</strong><span>Proyek dikerjakan</span><span class="pf-stat__index" aria-hidden="true">02</span></div>
+        <div class="pf-panel pf-stat" data-spotlight><strong data-odometer>{{ $settings['stat_3_value'] ?? '—' }}</strong><span>{{ $settings['stat_3_label'] ?? 'Jangkauan kolaborasi' }}</span><span class="pf-stat__index" aria-hidden="true">03</span></div>
     </section>
 
     @if ($skills->isNotEmpty())
         <section class="pf-expertise" aria-labelledby="skills-title">
             <div class="pf-section-heading"><h2 id="skills-title">Yang saya kerjakan</h2><p>Memadukan pemikiran, desain, dan kode.</p></div>
-            <div class="pf-panel pf-skill-grid">
+            <div class="pf-panel pf-skill-grid" data-spotlight>
                 @foreach ($skills as $skill)
                     <article class="pf-skill">
                         <div class="pf-skill__top"><span class="pf-skill__icon"><x-icon :name="$skill->icon" :size="20" /></span><span class="pf-eyebrow">{{ str_pad($loop->iteration, 2, '0', STR_PAD_LEFT) }}</span></div>
@@ -52,7 +52,7 @@
     @endif
 
     @if ($experiences->isNotEmpty())
-        <section class="pf-panel pf-experience" aria-labelledby="experience-title">
+        <section class="pf-panel pf-experience" data-spotlight aria-labelledby="experience-title">
             <div class="pf-experience__intro"><p class="pf-eyebrow">Sebuah perjalanan</p><h2 id="experience-title">Belajar, bertumbuh,<br />dan memberi dampak.</h2></div>
             <ol class="pf-timeline">
                 @foreach ($experiences as $experience)
