@@ -1,7 +1,7 @@
 /* ============================================================================
    Public Portfolio — Architectural Monochrome Gallery (UI Moments aesthetic)
    Full-bleed neutral canvas, 1px hairline structure, 16px two-zone cards,
-   Geist Variable + Geist Mono Variable typography, and tactile WAAPI motion.
+   Google Sans Variable + Google Sans Code Variable typography, and tactile WAAPI motion.
    Scoped to .portfolio so /admin keeps its own design system untouched.
    ============================================================================ */
 
@@ -61,8 +61,8 @@
     --pf-spring: cubic-bezier(.3, 1.45, .5, 1);
     --pf-press-ease: cubic-bezier(.2, .8, .2, 1);
     --pf-press-duration: 45ms;
-    --pf-sans: 'Geist Variable', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-    --pf-mono: 'Geist Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --pf-sans: 'Google Sans Variable', ui-sans-serif, system-ui, sans-serif;
+    --pf-mono: 'Google Sans Code Variable', ui-monospace, SFMono-Regular, monospace;
 
     background: var(--pf-canvas);
     color: var(--pf-ink);

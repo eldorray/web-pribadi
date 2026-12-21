@@ -1,8 +1,4 @@
 @import 'tailwindcss';
-/* Geist + Geist Mono (variable, self-hosted through Vite) for the portfolio, chat and grading. */
-@import '@fontsource-variable/geist/wght.css';
-@import '@fontsource-variable/geist-mono/wght.css';
-@import '@fontsource-variable/inter/wght.css';
 @import './portfolio.css';
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
@@ -11,60 +7,104 @@
 @source '../**/*.js';
 
 /* ========================================
-   Webfonts — self-hosted.
-   Previously pulled from api.fontshare.com and fonts.googleapis.com, which cost
-   two render-blocking stylesheets plus four third-party connections before the
-   first paint. Files live in public/fonts and are served with a 1-year cache.
-   Satoshi ships only the weights the design uses (400/500/700); weight 600 in
-   the stylesheet resolves to 700, exactly as it did against Fontshare.
+   Webfonts — self-hosted via Vite (@fontsource-variable).
+   Only the subsets the site needs are bundled so public/build stays lean:
+   Google Sans Variable (latin, latin-ext · normal + italic · 400..700)
+   Google Sans Code Variable (latin, latin-ext, symbols2, math · 300..800).
    ======================================== */
 
+/* google-sans-latin-ext-wght-normal */
 @font-face {
-    font-family: 'Satoshi';
-    src: url('/fonts/satoshi-400.woff2') format('woff2');
-    font-weight: 400;
+    font-family: 'Google Sans Variable';
     font-style: normal;
     font-display: swap;
+    font-weight: 400 700;
+    src: url('@fontsource-variable/google-sans/files/google-sans-latin-ext-wght-normal.woff2') format('woff2-variations');
+    unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
 }
 
+/* google-sans-latin-wght-normal */
 @font-face {
-    font-family: 'Satoshi';
-    src: url('/fonts/satoshi-500.woff2') format('woff2');
-    font-weight: 500;
+    font-family: 'Google Sans Variable';
     font-style: normal;
     font-display: swap;
+    font-weight: 400 700;
+    src: url('@fontsource-variable/google-sans/files/google-sans-latin-wght-normal.woff2') format('woff2-variations');
+    unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 
+/* google-sans-latin-ext-wght-italic */
 @font-face {
-    font-family: 'Satoshi';
-    src: url('/fonts/satoshi-700.woff2') format('woff2');
-    font-weight: 700;
-    font-style: normal;
+    font-family: 'Google Sans Variable';
+    font-style: italic;
     font-display: swap;
+    font-weight: 400 700;
+    src: url('@fontsource-variable/google-sans/files/google-sans-latin-ext-wght-italic.woff2') format('woff2-variations');
+    unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
 }
 
-/* Variable font — one file covers 100..800 */
+/* google-sans-latin-wght-italic */
 @font-face {
-    font-family: 'JetBrains Mono';
-    src: url('/fonts/jetbrains-mono-latin.woff2') format('woff2');
-    font-weight: 100 800;
+    font-family: 'Google Sans Variable';
+    font-style: italic;
+    font-display: swap;
+    font-weight: 400 700;
+    src: url('@fontsource-variable/google-sans/files/google-sans-latin-wght-italic.woff2') format('woff2-variations');
+    unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+/* google-sans-code-math-wght-normal */
+@font-face {
+    font-family: 'Google Sans Code Variable';
     font-style: normal;
     font-display: swap;
-    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    font-weight: 300 800;
+    src: url('@fontsource-variable/google-sans-code/files/google-sans-code-math-wght-normal.woff2') format('woff2-variations');
+    unicode-range: U+0302-0303,U+0305,U+0307-0308,U+0310,U+0312,U+0315,U+031A,U+0326-0327,U+032C,U+032F-0330,U+0332-0333,U+0338,U+033A,U+0346,U+034D,U+0391-03A1,U+03A3-03A9,U+03B1-03C9,U+03D1,U+03D5-03D6,U+03F0-03F1,U+03F4-03F5,U+2016-2017,U+2034-2038,U+203C,U+2040,U+2043,U+2047,U+2050,U+2057,U+205F,U+2070-2071,U+2074-209F,U+20D0-20DC,U+20E1,U+20E5-20EF,U+2100-2112,U+2114-2115,U+2117-2121,U+2123-214F,U+2190,U+2192,U+2194-21AE,U+21B0-21E5,U+21F1-21F2,U+21F4-2211,U+2213-2214,U+2216-22FF,U+2308-230B,U+2310,U+2319,U+231C-2321,U+2336-237A,U+237C,U+2395,U+239B-23B7,U+23D0,U+23DC-23E1,U+2474-2475,U+25AF,U+25B3,U+25B7,U+25BD,U+25C1,U+25CA,U+25CC,U+25FB,U+266D-266F,U+27C0-27FF,U+2900-2AFF,U+2B0E-2B11,U+2B30-2B4C,U+2BFE,U+3030,U+FF5B,U+FF5D,U+1D400-1D7FF,U+1EE00-1EEFF;
+}
+
+/* google-sans-code-symbols2-wght-normal */
+@font-face {
+    font-family: 'Google Sans Code Variable';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 300 800;
+    src: url('@fontsource-variable/google-sans-code/files/google-sans-code-symbols2-wght-normal.woff2') format('woff2-variations');
+    unicode-range: U+2000-2001,U+2004-2008,U+200A,U+23B8-23BD,U+2500-259F;
+}
+
+/* google-sans-code-latin-ext-wght-normal */
+@font-face {
+    font-family: 'Google Sans Code Variable';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 300 800;
+    src: url('@fontsource-variable/google-sans-code/files/google-sans-code-latin-ext-wght-normal.woff2') format('woff2-variations');
+    unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+/* google-sans-code-latin-wght-normal */
+@font-face {
+    font-family: 'Google Sans Code Variable';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 300 800;
+    src: url('@fontsource-variable/google-sans-code/files/google-sans-code-latin-wght-normal.woff2') format('woff2-variations');
+    unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 
 /* ========================================
    THE STUDIO — Design System
    Inspired by faizintifada.com
-   Satoshi + JetBrains Mono · soft cream surfaces
+   Google Sans + Google Sans Code · soft cream surfaces
    · embossed dark button · big radius · blur-reveal
    ======================================== */
 
 @theme {
     /* Typography */
-    --font-sans: 'Satoshi', ui-sans-serif, system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-    --font-display: 'Satoshi', ui-sans-serif, system-ui, sans-serif;
+    --font-sans: 'Google Sans Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'Google Sans Code Variable', ui-monospace, SFMono-Regular, monospace;
+    --font-display: 'Google Sans Variable', ui-sans-serif, system-ui, sans-serif;
 
     /* Surfaces — very light, warm gray */
     --color-page: #f3f4f6;
@@ -1565,8 +1605,8 @@ a, button { -webkit-tap-highlight-color: transparent; }
     --chat-slow: 380ms;
 
     /* Type and measure */
-    --chat-sans: 'Geist Variable', 'Inter Variable', var(--font-sans);
-    --chat-mono: 'Geist Mono Variable', var(--font-mono);
+    --chat-sans: 'Google Sans Variable', var(--font-sans);
+    --chat-mono: 'Google Sans Code Variable', var(--font-mono);
     --chat-reading: var(--chat-sans);
     --chat-column: 760px;
 

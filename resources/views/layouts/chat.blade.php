@@ -51,7 +51,7 @@
         }
     </script>
 
-    {{-- Inter is self-hosted through app.css, so this layout loads no third-party font. --}}
+    {{-- Google Sans is self-hosted through app.css, so this layout loads no third-party font. --}}
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>

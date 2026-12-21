@@ -1,78 +1,38 @@
 {
-  "node_modules/@fontsource-variable/geist-mono/files/geist-mono-cyrillic-ext-wght-normal.woff2": {
-    "file": "assets/geist-mono-cyrillic-ext-wght-normal-X_5orZeX.woff2",
-    "src": "node_modules/@fontsource-variable/geist-mono/files/geist-mono-cyrillic-ext-wght-normal.woff2"
+  "node_modules/@fontsource-variable/google-sans-code/files/google-sans-code-latin-ext-wght-normal.woff2": {
+    "file": "assets/google-sans-code-latin-ext-wght-normal-By3Moys0.woff2",
+    "src": "node_modules/@fontsource-variable/google-sans-code/files/google-sans-code-latin-ext-wght-normal.woff2"
   },
-  "node_modules/@fontsource-variable/geist-mono/files/geist-mono-cyrillic-wght-normal.woff2": {
-    "file": "assets/geist-mono-cyrillic-wght-normal-DiZS0aHC.woff2",
-    "src": "node_modules/@fontsource-variable/geist-mono/files/geist-mono-cyrillic-wght-normal.woff2"
+  "node_modules/@fontsource-variable/google-sans-code/files/google-sans-code-latin-wght-normal.woff2": {
+    "file": "assets/google-sans-code-latin-wght-normal-DhKOxK6V.woff2",
+    "src": "node_modules/@fontsource-variable/google-sans-code/files/google-sans-code-latin-wght-normal.woff2"
   },
-  "node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-ext-wght-normal.woff2": {
-    "file": "assets/geist-mono-latin-ext-wght-normal-Bwz-egvJ.woff2",
-    "src": "node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-ext-wght-normal.woff2"
+  "node_modules/@fontsource-variable/google-sans-code/files/google-sans-code-math-wght-normal.woff2": {
+    "file": "assets/google-sans-code-math-wght-normal-Bu7p2dP4.woff2",
+    "src": "node_modules/@fontsource-variable/google-sans-code/files/google-sans-code-math-wght-normal.woff2"
   },
-  "node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2": {
-    "file": "assets/geist-mono-latin-wght-normal-XN7g48iV.woff2",
-    "src": "node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2"
+  "node_modules/@fontsource-variable/google-sans-code/files/google-sans-code-symbols2-wght-normal.woff2": {
+    "file": "assets/google-sans-code-symbols2-wght-normal-B6ttxnmu.woff2",
+    "src": "node_modules/@fontsource-variable/google-sans-code/files/google-sans-code-symbols2-wght-normal.woff2"
   },
-  "node_modules/@fontsource-variable/geist-mono/files/geist-mono-symbols2-wght-normal.woff2": {
-    "file": "assets/geist-mono-symbols2-wght-normal-CO5SzqOn.woff2",
-    "src": "node_modules/@fontsource-variable/geist-mono/files/geist-mono-symbols2-wght-normal.woff2"
+  "node_modules/@fontsource-variable/google-sans/files/google-sans-latin-ext-wght-italic.woff2": {
+    "file": "assets/google-sans-latin-ext-wght-italic-BpEItOwW.woff2",
+    "src": "node_modules/@fontsource-variable/google-sans/files/google-sans-latin-ext-wght-italic.woff2"
   },
-  "node_modules/@fontsource-variable/geist-mono/files/geist-mono-vietnamese-wght-normal.woff2": {
-    "file": "assets/geist-mono-vietnamese-wght-normal-DadHysG0.woff2",
-    "src": "node_modules/@fontsource-variable/geist-mono/files/geist-mono-vietnamese-wght-normal.woff2"
+  "node_modules/@fontsource-variable/google-sans/files/google-sans-latin-ext-wght-normal.woff2": {
+    "file": "assets/google-sans-latin-ext-wght-normal-B03Xe_J1.woff2",
+    "src": "node_modules/@fontsource-variable/google-sans/files/google-sans-latin-ext-wght-normal.woff2"
   },
-  "node_modules/@fontsource-variable/geist/files/geist-cyrillic-ext-wght-normal.woff2": {
-    "file": "assets/geist-cyrillic-ext-wght-normal-DjL33-gN.woff2",
-    "src": "node_modules/@fontsource-variable/geist/files/geist-cyrillic-ext-wght-normal.woff2"
+  "node_modules/@fontsource-variable/google-sans/files/google-sans-latin-wght-italic.woff2": {
+    "file": "assets/google-sans-latin-wght-italic-DIxCzcZQ.woff2",
+    "src": "node_modules/@fontsource-variable/google-sans/files/google-sans-latin-wght-italic.woff2"
   },
-  "node_modules/@fontsource-variable/geist/files/geist-cyrillic-wght-normal.woff2": {
-    "file": "assets/geist-cyrillic-wght-normal-BEAKL7Jp.woff2",
-    "src": "node_modules/@fontsource-variable/geist/files/geist-cyrillic-wght-normal.woff2"
-  },
-  "node_modules/@fontsource-variable/geist/files/geist-latin-ext-wght-normal.woff2": {
-    "file": "assets/geist-latin-ext-wght-normal-DC-KSUi6.woff2",
-    "src": "node_modules/@fontsource-variable/geist/files/geist-latin-ext-wght-normal.woff2"
-  },
-  "node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2": {
-    "file": "assets/geist-latin-wght-normal-BgDaEnEv.woff2",
-    "src": "node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"
-  },
-  "node_modules/@fontsource-variable/geist/files/geist-vietnamese-wght-normal.woff2": {
-    "file": "assets/geist-vietnamese-wght-normal-6IgcOCM7.woff2",
-    "src": "node_modules/@fontsource-variable/geist/files/geist-vietnamese-wght-normal.woff2"
-  },
-  "node_modules/@fontsource-variable/inter/files/inter-cyrillic-ext-wght-normal.woff2": {
-    "file": "assets/inter-cyrillic-ext-wght-normal-BOeWTOD4.woff2",
-    "src": "node_modules/@fontsource-variable/inter/files/inter-cyrillic-ext-wght-normal.woff2"
-  },
-  "node_modules/@fontsource-variable/inter/files/inter-cyrillic-wght-normal.woff2": {
-    "file": "assets/inter-cyrillic-wght-normal-DqGufNeO.woff2",
-    "src": "node_modules/@fontsource-variable/inter/files/inter-cyrillic-wght-normal.woff2"
-  },
-  "node_modules/@fontsource-variable/inter/files/inter-greek-ext-wght-normal.woff2": {
-    "file": "assets/inter-greek-ext-wght-normal-DlzME5K_.woff2",
-    "src": "node_modules/@fontsource-variable/inter/files/inter-greek-ext-wght-normal.woff2"
-  },
-  "node_modules/@fontsource-variable/inter/files/inter-greek-wght-normal.woff2": {
-    "file": "assets/inter-greek-wght-normal-CkhJZR-_.woff2",
-    "src": "node_modules/@fontsource-variable/inter/files/inter-greek-wght-normal.woff2"
-  },
-  "node_modules/@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2": {
-    "file": "assets/inter-latin-ext-wght-normal-DO1Apj_S.woff2",
-    "src": "node_modules/@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2"
-  },
-  "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2": {
-    "file": "assets/inter-latin-wght-normal-Dx4kXJAl.woff2",
-    "src": "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2"
-  },
-  "node_modules/@fontsource-variable/inter/files/inter-vietnamese-wght-normal.woff2": {
-    "file": "assets/inter-vietnamese-wght-normal-CBcvBZtf.woff2",
-    "src": "node_modules/@fontsource-variable/inter/files/inter-vietnamese-wght-normal.woff2"
+  "node_modules/@fontsource-variable/google-sans/files/google-sans-latin-wght-normal.woff2": {
+    "file": "assets/google-sans-latin-wght-normal-ahIF59un.woff2",
+    "src": "node_modules/@fontsource-variable/google-sans/files/google-sans-latin-wght-normal.woff2"
   },
   "resources/css/app.css": {
-    "file": "assets/app-9NaWxDNv.css",
+    "file": "assets/app-C7YxbBRh.css",
     "name": "app",
     "names": [
       "app.css"
@@ -80,24 +40,14 @@
     "src": "resources/css/app.css",
     "isEntry": true,
     "assets": [
-      "assets/geist-cyrillic-ext-wght-normal-DjL33-gN.woff2",
-      "assets/geist-cyrillic-wght-normal-BEAKL7Jp.woff2",
-      "assets/geist-vietnamese-wght-normal-6IgcOCM7.woff2",
-      "assets/geist-latin-ext-wght-normal-DC-KSUi6.woff2",
-      "assets/geist-latin-wght-normal-BgDaEnEv.woff2",
-      "assets/geist-mono-cyrillic-ext-wght-normal-X_5orZeX.woff2",
-      "assets/geist-mono-cyrillic-wght-normal-DiZS0aHC.woff2",
-      "assets/geist-mono-symbols2-wght-normal-CO5SzqOn.woff2",
-      "assets/geist-mono-vietnamese-wght-normal-DadHysG0.woff2",
-      "assets/geist-mono-latin-ext-wght-normal-Bwz-egvJ.woff2",
-      "assets/geist-mono-latin-wght-normal-XN7g48iV.woff2",
-      "assets/inter-cyrillic-ext-wght-normal-BOeWTOD4.woff2",
-      "assets/inter-cyrillic-wght-normal-DqGufNeO.woff2",
-      "assets/inter-greek-ext-wght-normal-DlzME5K_.woff2",
-      "assets/inter-greek-wght-normal-CkhJZR-_.woff2",
-      "assets/inter-vietnamese-wght-normal-CBcvBZtf.woff2",
-      "assets/inter-latin-ext-wght-normal-DO1Apj_S.woff2",
-      "assets/inter-latin-wght-normal-Dx4kXJAl.woff2"
+      "assets/google-sans-latin-ext-wght-normal-B03Xe_J1.woff2",
+      "assets/google-sans-latin-wght-normal-ahIF59un.woff2",
+      "assets/google-sans-latin-ext-wght-italic-BpEItOwW.woff2",
+      "assets/google-sans-latin-wght-italic-DIxCzcZQ.woff2",
+      "assets/google-sans-code-math-wght-normal-Bu7p2dP4.woff2",
+      "assets/google-sans-code-symbols2-wght-normal-B6ttxnmu.woff2",
+      "assets/google-sans-code-latin-ext-wght-normal-By3Moys0.woff2",
+      "assets/google-sans-code-latin-wght-normal-DhKOxK6V.woff2"
     ]
   },
   "resources/js/app.js": {
