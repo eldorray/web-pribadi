@@ -32,7 +32,7 @@
     "src": "node_modules/@fontsource-variable/google-sans/files/google-sans-latin-wght-normal.woff2"
   },
   "resources/css/app.css": {
-    "file": "assets/app-C7YxbBRh.css",
+    "file": "assets/app-BGkaFO0W.css",
     "name": "app",
     "names": [
       "app.css"
@@ -51,9 +51,21 @@
     ]
   },
   "resources/js/app.js": {
-    "file": "assets/app-CSJUyx8h.js",
+    "file": "assets/app-DtWwztrp.js",
     "name": "app",
     "src": "resources/js/app.js",
-    "isEntry": true
+    "isEntry": true,
+    "dynamicImports": [
+      "resources/js/pdf-pages.js"
+    ]
+  },
+  "resources/js/pdf-pages.js": {
+    "file": "assets/pdf-pages-Cd00tV8D.js",
+    "name": "pdf-pages",
+    "src": "resources/js/pdf-pages.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
   }
 }

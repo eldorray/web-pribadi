@@ -20,7 +20,10 @@ use ZipArchive;
 final class AttachmentExtractor
 {
     /** Hard cap so one huge document cannot blow the prompt budget. */
-    private const MAX_CHARS = 200000;
+    public const MAX_CHARS = 200000;
+
+    /** A page with less text than this is mostly a picture. */
+    private const TEXT_PER_PAGE = 40;
 
     /** Memory a request needs besides the file it is reading. */
     private const HEADROOM = 24 * 1048576;
@@ -59,6 +62,28 @@ final class AttachmentExtractor
     }
 
     /**
+     * Whether a PDF has to be looked at rather than read: a scan has no text,
+     * or only a stamp or page number on each page. A PDF the parser cannot open
+     * counts too, since the browser that draws the pages often can.
+     */
+    public static function isScannedPdf(string $path): bool
+    {
+        if (! is_file($path) || ! self::fits((int) filesize($path))) {
+            return false;
+        }
+
+        try {
+            $document = self::parser()->parseFile($path);
+            $pages = max(1, count($document->getPages()));
+            $text = (string) preg_replace('/\s+/', '', $document->getText());
+        } catch (Throwable) {
+            return true;
+        }
+
+        return mb_strlen($text) < self::TEXT_PER_PAGE * $pages;
+    }
+
+    /**
      * Whether a file of this size can be read within PHP's memory limit. The
      * parser holds the file once and its text objects besides; measured, a
      * scanned 60 MB PDF peaks just under 70 MB.
@@ -72,12 +97,17 @@ final class AttachmentExtractor
 
     private static function fromPdf(string $path): ?string
     {
+        return self::parser()->parseFile($path)->getText();
+    }
+
+    private static function parser(): Parser
+    {
         // Only the text is wanted. Keeping the page images as well doubles the
         // memory a scanned PDF needs.
         $config = new Config;
         $config->setRetainImageContent(false);
 
-        return (new Parser([], $config))->parseFile($path)->getText();
+        return new Parser([], $config);
     }
 
     private static function fromDocx(string $path): ?string

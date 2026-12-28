@@ -181,7 +181,10 @@
             @else
                 <div class="chat-thread">
                     @foreach ($messages as $message)
-                        @include('livewire.chat.partials.message', ['message' => $message])
+                        @include('livewire.chat.partials.message', [
+                            'message' => $message,
+                            'following' => $loop->remaining,
+                        ])
                     @endforeach
                 </div>
             @endif
@@ -192,7 +195,7 @@
             {{-- Livewire streams answer fragments into this element. --}}
             <div id="chat-stream" class="chat-stream" aria-live="polite"></div>
 
-            <div class="chat-thinking" role="status" wire:loading.flex.delay.short wire:target="send,retry">
+            <div class="chat-thinking" role="status" wire:loading.flex.delay.short wire:target="send,retry,editMessage,regenerate">
                 <span class="chat-thinking__dots" aria-hidden="true"><span></span><span></span><span></span></span>
                 <span>{{ $imageMode ? 'Sedang membuat gambar…' : 'Sedang berpikir…' }}</span>
             </div>
@@ -247,8 +250,11 @@
                 @if ($uploads !== [])
                     <div class="chat-chips">
                         @foreach ($uploads as $index => $upload)
-                            <span class="chat-chip" wire:key="upload-{{ $index }}">
+                            <span class="chat-chip" wire:key="upload-{{ $index }}" data-chat-pages="{{ $scannedPages[$index] ?? 0 }}">
                                 <span class="chat-chip__name">{{ $upload->getClientOriginalName() }}</span>
+                                @if (($scannedPages[$index] ?? 0) > 0)
+                                    <span class="chat-chip__pages">{{ $scannedPages[$index] }} hal. scan</span>
+                                @endif
                                 <button type="button" wire:click="dropUpload({{ $index }})"
                                     aria-label="Hapus lampiran {{ $upload->getClientOriginalName() }}">
                                     <x-icon name="close" :size="12" />
@@ -274,7 +280,7 @@
                                 {{-- Not wire:model: chat.js shrinks pictures first, then uploads
                                      file by file with its own progress and error text. --}}
                                 <input type="file" multiple class="sr-only" data-chat-file
-                                    data-upload-limit="{{ $uploadLimit }}"
+                                    data-upload-limit="{{ $uploadLimit }}" data-max-pages="{{ $maxPages }}"
                                     accept="{{ $supportsVision ? '.jpg,.jpeg,.png,.webp,.pdf,.docx' : '.pdf,.docx' }}" />
                             </label>
                         @endif
@@ -329,6 +335,12 @@
                 <p class="chat-composer__error">{{ $message }}</p>
             @enderror
             @error('uploads.*')
+                <p class="chat-composer__error">{{ $message }}</p>
+            @enderror
+            @error('pages')
+                <p class="chat-composer__error">{{ $message }}</p>
+            @enderror
+            @error('pages.*')
                 <p class="chat-composer__error">{{ $message }}</p>
             @enderror
 

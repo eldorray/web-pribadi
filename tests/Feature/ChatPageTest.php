@@ -11,6 +11,8 @@ use App\Models\ChatMessage;
 use App\Models\ChatUser;
 use App\Models\SiteSetting;
 use App\Services\AiClient;
+use App\Services\AttachmentExtractor;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
@@ -221,38 +223,389 @@ class ChatPageTest extends TestCase
         });
     }
 
-    #[Test]
-    public function older_images_become_placeholders(): void
+    /** A conversation whose first message carried a picture, answered once. */
+    private function talkedAboutAPicture(): ChatConversation
     {
-        $conversation = $this->user->conversations()->create(['title' => 'Lama']);
-        Storage::disk('local')->put('chat/'.$this->user->id.'/lama.png', 'PNGDATA');
+        $path = 'chat/'.$this->user->id.'/lama.png';
+        Storage::disk('local')->put($path, 'PNGDATA');
 
+        $conversation = $this->user->conversations()->create(['title' => 'Lama']);
         $conversation->messages()->create([
             'role' => 'user',
             'content' => 'Gambar lama',
-            'attachments' => [[
-                'path' => 'chat/'.$this->user->id.'/lama.png',
-                'name' => 'lama.png',
-                'mime' => 'image/png',
-                'text' => null,
-            ]],
+            'attachments' => [['path' => $path, 'name' => 'lama.png', 'mime' => 'image/png', 'text' => null]],
         ]);
+        $conversation->messages()->create(['role' => 'assistant', 'content' => 'Itu kucing.']);
 
+        return $conversation;
+    }
+
+    #[Test]
+    public function an_older_picture_is_still_seen_in_a_follow_up_question(): void
+    {
+        $conversation = $this->talkedAboutAPicture();
         $this->fakeChat();
 
-        $this->chatPage()
-            ->set('conversationId', $conversation->id)
-            ->set('prompt', 'Yang baru')
-            ->call('send');
+        $this->chatPage($conversation->id)->set('prompt', 'Warnanya apa?')->call('send');
 
-        Http::assertSent(function (Request $request) {
-            $messages = $this->turns($request->data()['messages'] ?? []);
-            $first = $messages[0]['content'] ?? '';
+        $first = $this->turns($this->chatBodies()[0]['messages'])[0]['content'];
 
-            return is_string($first)
-                && str_contains($first, '[gambar: lama.png]')
-                && ! str_contains($first, 'base64');
-        });
+        $this->assertSame('Gambar lama', $first[0]['text']);
+        $this->assertSame('data:image/png;base64,'.base64_encode('PNGDATA'), $first[1]['image_url']['url']);
+    }
+
+    #[Test]
+    public function an_older_picture_becomes_a_note_for_a_model_that_cannot_see(): void
+    {
+        $conversation = $this->talkedAboutAPicture();
+        $this->fakeChat();
+
+        $this->chatPage($conversation->id)->set('modelId', 'chat-effort')->set('prompt', 'Warnanya apa?')->call('send');
+
+        $first = $this->turns($this->chatBodies()[0]['messages'])[0]['content'];
+
+        $this->assertStringContainsString('[gambar: lama.png, tidak terlihat oleh model ini]', $first);
+    }
+
+    #[Test]
+    public function only_the_newest_pictures_go_along_when_there_are_many(): void
+    {
+        $conversation = $this->user->conversations()->create(['title' => 'Banyak']);
+
+        foreach (range(1, 30) as $i) {
+            Storage::disk('local')->put("chat/{$i}.jpg", "FOTO{$i}");
+            $conversation->messages()->create([
+                'role' => 'user',
+                'content' => "foto {$i}",
+                'attachments' => [['path' => "chat/{$i}.jpg", 'name' => "{$i}.jpg", 'mime' => 'image/jpeg', 'text' => null]],
+            ]);
+        }
+
+        $this->fakeChat();
+        $this->chatPage($conversation->id)->set('prompt', 'Bandingkan')->call('send');
+
+        $turns = $this->turns($this->chatBodies()[0]['messages']);
+
+        $this->assertCount(25, array_filter($turns, fn (array $turn): bool => is_array($turn['content'])));
+        $this->assertStringContainsString('[gambar: 5.jpg]', $turns[4]['content']);
+        $this->assertIsArray($turns[5]['content']);
+    }
+
+    #[Test]
+    public function a_document_stays_when_the_talk_around_it_is_dropped(): void
+    {
+        $conversation = $this->user->conversations()->create(['title' => 'Buku']);
+        $conversation->messages()->create([
+            'role' => 'user',
+            'content' => 'ringkas',
+            'attachments' => [['path' => 'x', 'name' => 'buku.pdf', 'mime' => 'application/pdf', 'text' => 'ISI-BUKU '.str_repeat('a', 150000)]],
+        ]);
+
+        foreach (range(1, 6) as $i) {
+            $conversation->messages()->create(['role' => 'assistant', 'content' => str_repeat('b', 45000)]);
+            $conversation->messages()->create(['role' => 'user', 'content' => str_repeat('c', 5000)]);
+        }
+
+        $this->fakeChat();
+        $this->chatPage($conversation->id)->set('prompt', 'bab 2 tentang apa?')->call('send');
+
+        $sent = $this->chatBodies()[0]['messages'];
+        $turns = $this->turns($sent);
+
+        $this->assertSame('user', $turns[0]['role']);
+        $this->assertStringNotContainsString('ringkas', $turns[0]['content']);
+        $this->assertStringContainsString('ISI-BUKU', $turns[0]['content']);
+        $this->assertSame(1, substr_count(json_encode($sent), 'ISI-BUKU'));
+        $this->assertStringContainsString('pesan paling awal tidak disertakan', $sent[0]['content']);
+    }
+
+    #[Test]
+    public function several_long_documents_share_the_room_and_say_they_were_cut(): void
+    {
+        $conversation = $this->user->conversations()->create(['title' => 'Tiga buku']);
+        $file = fn (string $name, int $length): array => ['path' => 'x', 'name' => $name, 'mime' => 'application/pdf', 'text' => "ISI-{$name} ".str_repeat('a', $length)];
+        $conversation->messages()->create([
+            'role' => 'user',
+            'content' => 'bandingkan',
+            'attachments' => [$file('pendek.pdf', 1000), $file('satu.pdf', 190000), $file('dua.pdf', 190000)],
+        ]);
+        $conversation->messages()->create(['role' => 'assistant', 'content' => 'oke']);
+
+        $this->fakeChat();
+        $this->chatPage($conversation->id)->set('prompt', 'mana yang lebih baik?')->call('send');
+
+        $first = $this->turns($this->chatBodies()[0]['messages'])[0]['content'];
+
+        foreach (['pendek.pdf', 'satu.pdf', 'dua.pdf'] as $name) {
+            $this->assertStringContainsString("ISI-{$name}", $first);
+        }
+
+        $this->assertSame(2, substr_count($first, '% bagian awal dokumen ini yang disertakan'));
+        $this->assertLessThan(301000, strlen($first));
+    }
+
+    #[Test]
+    public function the_model_is_told_the_local_date_and_what_it_cannot_do(): void
+    {
+        // Already Friday in Jakarta while UTC is still on Thursday.
+        $this->travelTo('2026-12-31 18:30:00');
+        $this->fakeChat();
+
+        $this->chatPage()->set('prompt', 'Hari apa ini?')->call('send');
+
+        $system = $this->chatBodies()[0]['messages'][0]['content'];
+
+        $this->assertStringContainsString('Hari ini Jumat, 1 Januari 2027.', $system);
+        $this->assertStringContainsString('tidak bisa membuka internet', $system);
+    }
+
+    // ── Scanned PDFs ────────────────────────────────────────────────────────
+
+    /** A one-page PDF with this text on it; none makes it look like a scan. */
+    private function pdf(string $name, string $text = ''): UploadedFile
+    {
+        $stream = $text === '' ? '' : "BT /F1 12 Tf 10 90 Td ({$text}) Tj ET";
+        $out = "%PDF-1.4\n";
+        $xref = "xref\n0 6\n0000000000 65535 f \n";
+
+        foreach ([
+            '<</Type/Catalog/Pages 2 0 R>>',
+            '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+            '<</Type/Page/Parent 2 0 R/MediaBox[0 0 999 99]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+            '<</Length '.strlen($stream).">>\nstream\n{$stream}\nendstream",
+            '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>',
+        ] as $index => $object) {
+            $xref .= sprintf("%010d 00000 n \n", strlen($out));
+            $out .= ($index + 1)." 0 obj\n{$object}\nendobj\n";
+        }
+
+        return UploadedFile::fake()->createWithContent($name, $out.$xref."trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n".strlen($out)."\n%%EOF");
+    }
+
+    /** Uploads a scan, then its pages under the names chat.js gives them. */
+    private function pageWithScan(int $pages, int $total): Testable
+    {
+        $page = $this->chatPage()->set('uploads', [$this->pdf('scan.pdf')]);
+        $key = substr($page->get('uploads')[0]->getFilename(), 0, 30);
+
+        // Out of order: page 10 must not end up before page 2.
+        return $page->set('pages', collect(range(1, $pages))->reverse()
+            ->map(fn (int $n) => UploadedFile::fake()->image("{$key}-{$n}-of-{$total}.jpg", 10 + $n, 10))
+            ->values()->all());
+    }
+
+    #[Test]
+    public function only_a_pdf_without_text_needs_its_pages_drawn(): void
+    {
+        $page = $this->chatPage()->set('uploads', [
+            $this->pdf('scan.pdf'),
+            $this->pdf('teks.pdf', str_repeat('Kalimat biasa. ', 10)),
+        ]);
+        [$scan, $text] = $page->get('uploads');
+
+        $page->call('needsPages', $scan->getFilename())->assertReturned(true);
+        $this->assertStringContainsString('Kalimat biasa.', (string) AttachmentExtractor::extract($text->getRealPath(), 'application/pdf'));
+        $page->call('needsPages', $text->getFilename())->assertReturned(false);
+        $page->call('needsPages', '../../.env')->assertReturned(false);
+    }
+
+    #[Test]
+    public function pages_of_a_scan_reach_the_model_as_pictures_in_order(): void
+    {
+        $this->fakeChat();
+
+        $this->pageWithScan(12, 35)
+            ->assertSee('12 hal. scan')
+            ->set('prompt', 'Ringkas')
+            ->call('send')
+            ->assertHasNoErrors()
+            ->assertSet('pages', [])
+            ->assertSee('12 dari 35 halaman dibaca');
+
+        $content = $this->turns($this->chatBodies()[0]['messages'])[0]['content'];
+        $this->assertStringContainsString('Halaman 1 sampai 12 dari 35 dilampirkan sebagai gambar', $content[0]['text']);
+
+        $widths = array_map(
+            fn (array $part): int => getimagesizefromstring(base64_decode(explode(',', $part['image_url']['url'])[1]))[0],
+            array_slice($content, 1),
+        );
+        $this->assertSame(range(11, 22), $widths);
+    }
+
+    #[Test]
+    public function a_scan_is_refused_in_words_by_a_model_that_cannot_see(): void
+    {
+        $this->pageWithScan(1, 1)
+            ->set('modelId', 'chat-effort')
+            ->set('prompt', 'Ringkas')
+            ->call('send')
+            ->assertHasErrors('uploads')
+            ->assertSee('scan.pdf adalah hasil scan')
+            ->assertCount('uploads', 1);
+
+        $this->assertSame(0, ChatMessage::count());
+    }
+
+    #[Test]
+    public function removing_a_scan_or_its_conversation_takes_the_pages_along(): void
+    {
+        $this->pageWithScan(3, 3)->call('dropUpload', 0)->assertSet('uploads', [])->assertSet('pages', []);
+
+        $this->fakeChat();
+        $this->pageWithScan(3, 3)->set('prompt', 'Ringkas')->call('send');
+        $this->assertCount(4, Storage::disk('local')->allFiles('chat'));
+
+        $id = ChatConversation::first()->getKey();
+        $this->chatPage($id)->call('deleteConversation', $id);
+        $this->assertSame([], Storage::disk('local')->allFiles('chat'));
+    }
+
+    #[Test]
+    public function pages_that_arrive_after_their_pdf_was_removed_are_forgotten(): void
+    {
+        $this->fakeChat();
+
+        $this->pageWithScan(2, 2)
+            ->set('uploads', [])
+            ->set('prompt', 'Halo')
+            ->call('send')
+            ->assertHasNoErrors()
+            ->assertSet('pages', []);
+
+        $this->assertSame([], Storage::disk('local')->allFiles('chat'));
+        $this->assertSame('Halo', $this->turns($this->chatBodies()[0]['messages'])[0]['content']);
+    }
+
+    // ── Editing and answering again ─────────────────────────────────────────
+
+    /** @return array{ChatConversation, list<ChatMessage>} two questions with their answers */
+    private function twoRounds(): array
+    {
+        $conversation = $this->user->conversations()->create(['title' => 'Ibu kota Austria?']);
+
+        return [$conversation, array_map(
+            fn (array $m) => $conversation->messages()->create(['role' => $m[0], 'content' => $m[1]]),
+            [['user', 'Ibu kota Austria?'], ['assistant', 'Wina.'], ['user', 'Penduduknya?'], ['assistant', 'Dua juta.']],
+        )];
+    }
+
+    #[Test]
+    public function editing_a_message_drops_what_followed_and_answers_the_new_words(): void
+    {
+        [$conversation, $m] = $this->twoRounds();
+        $memory = $this->user->memories()->create(['content' => 'Suka Wina', 'chat_message_id' => $m[1]->id]);
+        $later = $this->user->memories()->create(['content' => 'Fakta lain', 'chat_message_id' => $m[3]->id]);
+        $this->fakeChat('Canberra.');
+
+        $this->chatPage($conversation->id)
+            ->call('editMessage', $m[0]->id, '  Ibu kota Australia? ')
+            ->assertHasNoErrors()
+            ->assertSee('Canberra.')
+            ->assertDontSee('Penduduknya?');
+
+        $this->assertSame(['Ibu kota Australia?', 'Canberra.'], $conversation->messages()->pluck('content')->all());
+        $this->assertSame('Ibu kota Australia?', $conversation->fresh()->title);
+        $this->assertCount(1, $this->turns($this->chatBodies()[0]['messages']));
+        $this->assertModelMissing($memory);
+        $this->assertModelExists($later);
+    }
+
+    #[Test]
+    public function a_message_cannot_be_edited_into_nothing_or_by_someone_else(): void
+    {
+        [$conversation, $m] = $this->twoRounds();
+
+        $this->chatPage($conversation->id)->call('editMessage', $m[2]->id, '  ')->assertHasErrors('prompt');
+        $this->chatPage($conversation->id)->call('editMessage', $m[2]->id, str_repeat('a', 20001))->assertHasErrors('prompt');
+        $this->chatPage($conversation->id)->call('editMessage', $m[3]->id, 'Ganti jawaban')->assertNotFound();
+
+        $this->user = ChatUser::create(['name' => 'Rina', 'pin' => Hash::make('654321')]);
+        $this->expectException(ModelNotFoundException::class);
+
+        try {
+            $this->chatPage()->call('editMessage', $m[0]->id, 'Bajak');
+        } finally {
+            $this->assertSame(4, $conversation->messages()->count());
+        }
+    }
+
+    #[Test]
+    public function a_new_answer_replaces_the_old_one_without_having_seen_it(): void
+    {
+        [$conversation, $m] = $this->twoRounds();
+        $memory = $this->user->memories()->create(['content' => 'Fakta', 'chat_message_id' => $m[3]->id]);
+        $this->fakeChat('Sekitar 2 juta jiwa.');
+
+        $this->chatPage($conversation->id)
+            ->assertSee('Ulangi jawaban')
+            ->call('regenerate', $m[3]->id)
+            ->assertHasNoErrors()
+            ->assertDontSee('Dua juta.');
+
+        $this->assertCount(3, $this->turns($this->chatBodies()[0]['messages']));
+        $this->assertStringNotContainsString('Dua juta', json_encode($this->chatBodies()[0]));
+
+        $answers = $conversation->messages()->where('role', 'assistant')->get();
+        $this->assertSame(['Wina.', 'Sekitar 2 juta jiwa.'], $answers->pluck('content')->all());
+        $this->assertSame($answers->last()->id, $memory->fresh()->chat_message_id);
+    }
+
+    #[Test]
+    public function the_old_answer_stays_when_a_new_one_fails(): void
+    {
+        [$conversation, $m] = $this->twoRounds();
+        Http::fake(['*' => Http::response(['error' => ['message' => 'kuota habis']], 429)]);
+
+        $this->chatPage($conversation->id)
+            ->call('regenerate', $m[3]->id)
+            ->assertHasErrors('prompt')
+            ->assertSee('jawaban lama tetap dipakai')
+            ->assertSee('Dua juta.');
+
+        $this->assertSame(4, $conversation->messages()->count());
+    }
+
+    #[Test]
+    public function the_old_answer_stays_when_the_new_one_is_cut_off(): void
+    {
+        [$conversation, $m] = $this->twoRounds();
+        Http::fake(['*' => function () {
+            Cache::put($this->user->stopCacheKey(), true, 60);
+
+            return Http::response('data: '.json_encode(['choices' => [['delta' => ['content' => 'Dua ju']]]])."\n\n"
+                .'data: '.json_encode(['choices' => [['delta' => ['content' => 'ta']]]])."\n\n");
+        }]);
+
+        $this->chatPage($conversation->id)
+            ->call('regenerate', $m[3]->id)
+            ->assertSee('Jawaban baru tidak selesai')
+            ->assertSee('Dua juta.');
+
+        $this->assertSame(4, $conversation->messages()->count());
+    }
+
+    #[Test]
+    public function only_the_last_answer_can_be_written_again(): void
+    {
+        [$conversation, $m] = $this->twoRounds();
+        Http::fake();
+
+        $this->chatPage($conversation->id)->call('regenerate', $m[1]->id);
+
+        Http::assertNothingSent();
+        $this->assertSame(4, $conversation->messages()->count());
+    }
+
+    #[Test]
+    public function a_page_that_lost_a_new_answer_waits_for_it(): void
+    {
+        [$conversation, $m] = $this->twoRounds();
+        Cache::put('chat-busy:'.$conversation->id, $m[3]->id, 60);
+
+        $this->chatPage($conversation->id)->assertSee('Jawaban masih disiapkan');
+
+        $conversation->messages()->create(['role' => 'assistant', 'content' => 'Baru.']);
+        $this->chatPage($conversation->id)->assertDontSee('Jawaban masih disiapkan');
     }
 
     #[Test]

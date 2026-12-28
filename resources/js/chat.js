@@ -17,6 +17,10 @@ const IMAGE_EDGE = 2048;
 /** A picture already this small, in a format the server takes, goes up untouched. */
 const IMAGE_KEEP_BYTES = 1.5 * 1024 * 1024;
 const MAX_ATTACHMENTS = 5;
+/** Pages of a scan sent per request, so one stays well under PHP's default 8 MB. */
+const PAGES_PER_UPLOAD = 4;
+/** Calls that write an answer, and so keep the composer busy until they end. */
+const ANSWERING = ['send', 'retry', 'editMessage', 'regenerate'];
 /** An upload that reports no progress for this long is given up on. */
 const UPLOAD_STALL_MS = 60000;
 
@@ -60,7 +64,7 @@ function chatRequestDetails(options) {
 }
 
 function isGeneratingRequest(details) {
-    return details.methods.some((method) => method === 'send' || method === 'retry');
+    return details.methods.some((method) => ANSWERING.includes(method));
 }
 
 function setChatBusy(busy) {
@@ -138,6 +142,7 @@ function registerChatRequestHooks() {
 
                 answerOpen = false;
                 finishSubmission(false);
+                showReplaced();
                 showComposerUploads();
                 chatInFlight = false;
                 setChatBusy(false);
@@ -147,7 +152,7 @@ function registerChatRequestHooks() {
                 // have finished the work, so ask instead of showing an error page.
                 if (!status || status >= 500) {
                     preventDefault?.();
-                    recoverLostRequest(shown, chatComponentId());
+                    recoverLostRequest(shown, chatComponentId(), details.methods.includes('send'));
                 }
             });
         }
@@ -161,24 +166,28 @@ function registerChatRequestHooks() {
         if (component?.name !== CHAT_COMPONENT) return;
 
         const methods = (commit?.calls ?? []).map((call) => call.method);
-        if (!methods.some((method) => method === 'send' || method === 'retry')) return;
+        if (!methods.some((method) => ANSWERING.includes(method))) return;
 
         succeed(({ effects }) => {
             answerOpen = false;
             showNotice('');
             finishSubmission(!submissionHasError(effects));
             // After the morph: accepted chips are gone by then, rejected ones must return.
-            requestAnimationFrame(showComposerUploads);
+            requestAnimationFrame(() => {
+                showComposerUploads();
+                showReplaced();
+            });
         });
         fail(() => {
             const shown = shownUserMessages();
 
             finishSubmission(false);
+            showReplaced();
             showComposerUploads();
 
             if (answerOpen) {
                 answerOpen = false;
-                recoverLostRequest(shown, component.id);
+                recoverLostRequest(shown, component.id, methods.includes('send'));
             }
         });
 
@@ -248,31 +257,32 @@ async function shrinkImage(file) {
 }
 
 /**
- * Resolves 'ok' once the server has the file, 'failed' when the server refused
- * it (and said why under the composer), 'stalled' when nothing came back.
+ * Resolves with state 'ok' once the server has the files, 'failed' when the
+ * server refused them (and said why under the composer), 'stalled' when nothing
+ * came back. `names` are the server's temporary names.
  */
-function uploadOne(wire, file, onProgress) {
+function upload(wire, property, files, onProgress) {
     return new Promise((resolve) => {
         let stall;
 
-        const done = (outcome) => {
+        const done = (state, names = []) => {
             clearTimeout(stall);
-            resolve(outcome);
+            resolve({ state, names });
         };
         // Livewire reports neither a dropped connection nor a hung request.
         const watch = () => {
             clearTimeout(stall);
             stall = setTimeout(() => {
-                wire.cancelUpload('uploads');
+                wire.cancelUpload(property);
                 done('stalled');
             }, UPLOAD_STALL_MS);
         };
 
         watch();
         wire.uploadMultiple(
-            'uploads',
-            [file],
-            () => done('ok'),
+            property,
+            files,
+            (names) => done('ok', names),
             () => done('failed'),
             (event) => {
                 watch();
@@ -282,6 +292,73 @@ function uploadOne(wire, file, onProgress) {
             true,
         );
     });
+}
+
+/**
+ * A scanned PDF holds no text, only pictures of pages. Draw those and upload
+ * them next to the file. Returns what the user should know, or ''.
+ */
+async function attachPages(wire, file, temporaryName, label, maxPages) {
+    showNotice(`Memeriksa ${label}…`);
+
+    let scanned;
+
+    try {
+        scanned = await wire.needsPages(temporaryName);
+    } catch (_) {
+        return `${file.name} terlampir, tetapi belum diperiksa apakah hasil scan. Kalau AI tidak bisa membacanya, hapus lalu lampirkan lagi.`;
+    }
+
+    if (!scanned) return '';
+
+    const taken = Array.from(document.querySelectorAll('[data-chat-pages]'))
+        .reduce((sum, chip) => sum + (Number(chip.dataset.chatPages) || 0), 0);
+    const room = maxPages - taken;
+
+    if (room <= 0) {
+        return `${file.name} adalah hasil scan, tetapi jatah ${maxPages} halaman per pesan sudah terpakai. Kirim di pesan terpisah.`;
+    }
+
+    // The server recognises the pages of a file by this name, see Page::uploadKey().
+    const key = temporaryName.slice(0, 30);
+    let waiting = [];
+    let sent = 0;
+
+    const flush = async () => {
+        if (waiting.length === 0) return;
+
+        const { state } = await upload(wire, 'pages', waiting, () => {});
+        if (state !== 'ok') throw new Error(`Uploading pages ${state}.`);
+
+        sent += waiting.length;
+        waiting = [];
+    };
+
+    try {
+        const { drawPages } = await import('./pdf-pages.js');
+
+        const total = await drawPages(file, room, async (blob, page, pages) => {
+            showNotice(`Membaca halaman scan ${label}… ${page}/${Math.min(room, pages)}`);
+            waiting.push(new File([blob], `${key}-${page}-of-${pages}.jpg`, { type: 'image/jpeg' }));
+            if (waiting.length >= PAGES_PER_UPLOAD) await flush();
+        });
+
+        await flush();
+
+        return total > sent
+            ? `${file.name} hasil scan dengan ${total} halaman. Hanya ${sent} halaman pertama yang dibaca; kirim sisanya sebagai PDF terpisah.`
+            : '';
+    } catch (error) {
+        console.error(error);
+
+        if (error?.name === 'PasswordException') {
+            return `${file.name} dikunci kata sandi, jadi isinya tidak bisa dibaca. Lampirkan versi tanpa kata sandi.`;
+        }
+
+        return sent > 0
+            ? `Hanya ${sent} halaman pertama ${file.name} yang bisa dibaca.`
+            : `Halaman ${file.name} tidak bisa dibaca. Coba lampirkan lagi, atau foto halamannya.`;
+    }
 }
 
 async function attachFiles(input) {
@@ -318,10 +395,15 @@ async function attachFiles(input) {
                 continue;
             }
 
-            const outcome = await uploadOne(wire, file, (percent) => showNotice(`Mengunggah ${label}… ${percent}%`));
+            const { state, names } = await upload(wire, 'uploads', [file], (percent) => showNotice(`Mengunggah ${label}… ${percent}%`));
 
-            if (outcome === 'stalled') {
+            if (state === 'stalled') {
                 problems.push(`${original.name} gagal diunggah: server tidak merespons. Periksa koneksi, lalu coba lagi.`);
+            }
+
+            if (state === 'ok' && /\.pdf$/i.test(file.name)) {
+                const problem = await attachPages(wire, file, names[0], label, Number(input.dataset.maxPages) || 0);
+                if (problem) problems.push(problem);
             }
         }
     } finally {
@@ -345,7 +427,7 @@ function shownUserMessages() {
  * message and be writing the answer, so ask it before offering a second send:
  * that would store the message twice.
  */
-async function recoverLostRequest(shown, componentId) {
+async function recoverLostRequest(shown, componentId, sending = true) {
     if (recovering) return;
 
     recovering = true;
@@ -372,7 +454,12 @@ async function recoverLostRequest(shown, componentId) {
         }
 
         recovering = false;
-        showNotice(recovered ? '' : 'Permintaan terakhir tidak sampai ke server. Coba kirim lagi.');
+        // Only a send can be told apart from one that never arrived. For the
+        // others the thread above, just refreshed, shows how far it got.
+        const lost = sending
+            ? 'Permintaan terakhir tidak sampai ke server. Coba kirim lagi.'
+            : 'Koneksi sempat terputus. Kalau jawaban barunya belum ada di atas, coba ulangi.';
+        showNotice(recovered ? '' : lost);
 
         return;
     }
@@ -415,6 +502,11 @@ function removeSubmission(submission) {
 
 function showComposerUploads() {
     document.querySelectorAll('.has-sent-uploads').forEach((form) => form.classList.remove('has-sent-uploads'));
+}
+
+/** Messages hidden because an edit or a new answer is about to replace them. */
+function showReplaced() {
+    document.querySelectorAll('.chat-msg.is-replaced').forEach((message) => message.classList.remove('is-replaced'));
 }
 
 /**
@@ -670,6 +762,19 @@ function registerConversationListener() {
 
         textarea.value = '';
         autoGrow(textarea);
+    });
+
+    // Sent by a message whose text is edited, or whose answer is written again.
+    // What it replaces goes from view at once, so the new answer streams in its place.
+    document.addEventListener('chat-replace', (event) => {
+        const message = event.target instanceof Element ? event.target.closest('.chat-msg') : null;
+        if (!message) return;
+
+        for (let next = event.detail?.itself ? message : message.nextElementSibling; next; next = next.nextElementSibling) {
+            next.classList.add('is-replaced');
+        }
+
+        scrollThreadToBottom(true);
     });
 
     window.addEventListener('chat-focus-composer', () => {

@@ -68,6 +68,13 @@ return [
     'timezone' => 'UTC',
 
     /*
+    | Times are stored in UTC. This is where the site's owner lives, and decides
+    | what the chat assistant is told today's date is.
+    */
+
+    'local_timezone' => env('APP_LOCAL_TIMEZONE', 'Asia/Jakarta'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------

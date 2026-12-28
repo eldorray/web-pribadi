@@ -24,8 +24,15 @@ final class ChatFiles
         }
 
         foreach ((array) $message->attachments as $attachment) {
-            if (is_array($attachment) && isset($attachment['path']) && is_string($attachment['path'])) {
-                $disk->delete($attachment['path']);
+            if (! is_array($attachment)) {
+                continue;
+            }
+
+            // A scanned PDF also has its pages stored as pictures.
+            foreach ([$attachment['path'] ?? null, ...(array) ($attachment['pages'] ?? [])] as $path) {
+                if (is_string($path) && $path !== '') {
+                    $disk->delete($path);
+                }
             }
         }
     }

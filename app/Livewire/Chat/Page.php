@@ -12,9 +12,11 @@ use App\Services\AiClient;
 use App\Services\AiException;
 use App\Services\AttachmentExtractor;
 use App\Services\ChatFiles;
+use App\Services\ChatHistory;
 use App\Services\ChatRecall;
 use App\Support\UploadLimits;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Component;
@@ -33,14 +35,6 @@ class Page extends Component
     use WithFileUploads;
 
     /**
-     * Rough prompt budget in text characters; oldest turns are dropped past
-     * this. Twice AttachmentExtractor's per-file cap, so one long document
-     * survives follow-up questions. Models with a smaller context answer with a
-     * readable provider error rather than silently losing the document.
-     */
-    private const HISTORY_CHARS = 400000;
-
-    /**
      * How long a conversation counts as being answered without a new sign of
      * life. Short, so an answer whose process died stops being waited for.
      */
@@ -48,6 +42,13 @@ class Page extends Component
 
     /** How far back recover() looks for a new chat whose response was lost. */
     private const RECOVER_MINUTES = 10;
+
+    private const MAX_PROMPT = 20000;
+
+    /** Pages of scanned PDFs sent along as pictures, per message. chat.js stops there too. */
+    private const MAX_PAGES = 20;
+
+    private const NO_ANSWER = '(Tidak ada jawaban)';
 
     /** @var array<string, array{label: string, hint: string}> */
     private const IMAGE_SIZES = [
@@ -73,7 +74,18 @@ class Page extends Component
     /** @var array<int, TemporaryUploadedFile> */
     public array $uploads = [];
 
+    /**
+     * Pages of scanned PDFs, drawn by the browser: most hosting cannot. Each is
+     * named after the upload it belongs to, see uploadKey().
+     *
+     * @var array<int, TemporaryUploadedFile>
+     */
+    public array $pages = [];
+
     private ?AiClient $client = null;
+
+    /** The answer being written again. It stays until there is a better one. */
+    private ?int $replacing = null;
 
     public function mount(?ChatConversation $conversation = null): void
     {
@@ -101,7 +113,9 @@ class Page extends Component
         }
 
         $this->validate([
-            'prompt' => ['nullable', 'string', 'max:20000'],
+            'prompt' => ['nullable', 'string', 'max:'.self::MAX_PROMPT],
+            'pages' => ['array', 'max:'.self::MAX_PAGES],
+            'pages.*' => ['file', 'mimes:jpg,jpeg'],
             'uploads' => ['array', 'max:5'],
             // No size rule: what a file may weigh is the server's business, and
             // tooLargeToHandle() below says so when this server cannot cope.
@@ -110,6 +124,8 @@ class Page extends Component
         ], [
             'prompt.max' => 'Pesan terlalu panjang.',
             'uploads.max' => 'Maksimal 5 lampiran per pesan.',
+            'pages.max' => 'Halaman hasil scan terlalu banyak. Maksimal '.self::MAX_PAGES.' halaman per pesan.',
+            'pages.*' => 'Halaman hasil scan tidak bisa dipakai. Lampirkan lagi PDF-nya.',
             'uploads.*.mimes' => 'Lampiran harus gambar, PDF, atau DOCX.',
         ]);
 
@@ -135,6 +151,12 @@ class Page extends Component
         // uploads have to stay usable if the user switches to a vision model.
         if (! $this->imageMode && ! $model->supports_vision && $this->uploadsIncludeImage()) {
             $this->addError('uploads', 'Model ini tidak bisa membaca gambar. Pilih model lain.');
+
+            return;
+        }
+
+        if (! $this->imageMode && ! $model->supports_vision && ($scan = $this->scanWithoutText()) !== null) {
+            $this->addError('uploads', $scan.' adalah hasil scan, jadi hanya bisa dibaca model yang mendukung gambar. Pilih model lain.');
 
             return;
         }
@@ -179,7 +201,7 @@ class Page extends Component
         $conversation->touch();
 
         $this->prompt = '';
-        $this->uploads = [];
+        $this->clearUploads();
         $this->resetErrorBag();
 
         if ($isNew) {
@@ -220,6 +242,127 @@ class Page extends Component
     }
 
     /**
+     * Change one of the user's messages and answer it again. Everything that
+     * followed was a reply to the old wording, so it goes; the page asks first
+     * when that is more than the one answer.
+     */
+    public function editMessage(int $messageId, string $text): void
+    {
+        $message = $this->ownedMessage($messageId);
+        abort_unless($message->role === 'user', 404);
+
+        $text = trim($text);
+
+        if ($text === '' && ! $message->attachments) {
+            $this->addError('prompt', 'Pesan tidak boleh kosong.');
+
+            return;
+        }
+
+        if (mb_strlen($text) > self::MAX_PROMPT) {
+            $this->addError('prompt', 'Pesan terlalu panjang.');
+
+            return;
+        }
+
+        $conversation = $message->conversation;
+        $later = $conversation->messages()->where('id', '>', $message->getKey())->get();
+        $reply = $later->first();
+
+        // Answer the way it was answered before, whichever mode the page is in now.
+        if ($reply !== null && ! $reply->is_error) {
+            $this->setMode($reply->image_path ? 'image' : 'chat');
+        }
+
+        $model = $this->selectedModel();
+
+        if ($model === null) {
+            $this->addError('prompt', 'Belum ada model aktif. Aktifkan di admin → Chat AI.');
+
+            return;
+        }
+
+        $this->resetErrorBag();
+        Cache::forget($this->chatUser()->stopCacheKey());
+
+        DB::transaction(function () use ($conversation, $message, $later, $reply, $text): void {
+            // The title was taken from the first message, unless it was renamed.
+            $first = $conversation->messages()->where('role', 'user')->first();
+
+            if ($text !== '' && $message->is($first) && $conversation->title === Str::limit((string) $message->content, 50, '')) {
+                $conversation->update(['title' => Str::limit($text, 50, '')]);
+            }
+
+            // What the old wording asked to remember may be exactly what it got wrong.
+            $reply?->memories()->delete();
+            $conversation->messages()->whereKey($later->modelKeys())->delete();
+            $message->update(['content' => $text]);
+            $conversation->touch();
+        });
+
+        $later->each(fn (ChatMessage $gone) => ChatFiles::deleteForMessage($gone));
+
+        $this->respond($conversation, $model);
+    }
+
+    /** Answer the last message once more, keeping the old answer if that fails. */
+    public function regenerate(int $messageId): void
+    {
+        $old = $this->ownedMessage($messageId);
+        $conversation = $old->conversation;
+        $last = $conversation->messages()->reorder('id', 'desc')->first();
+
+        // Another tab may have moved the conversation on; this one then just catches up.
+        if (! $old->is($last) || $old->role !== 'assistant' || $old->is_error || $old->image_path) {
+            return;
+        }
+
+        $this->setMode('chat');
+        $model = $this->resolveChatModel();
+
+        if ($model === null) {
+            $this->addError('prompt', 'Belum ada model chat aktif. Aktifkan di admin → Chat AI.');
+
+            return;
+        }
+
+        $this->resetErrorBag();
+        Cache::forget($this->chatUser()->stopCacheKey());
+
+        $this->replacing = $old->getKey();
+        $this->respond($conversation, $model);
+        $this->replacing = null;
+
+        $new = $conversation->messages()->where('id', '>', $old->getKey())->reorder('id', 'desc')->first();
+
+        if ($new === null) {
+            return;
+        }
+
+        if ($new->is_error || $new->content === self::NO_ANSWER) {
+            $this->addError('prompt', 'Jawaban baru gagal dibuat, jadi jawaban lama tetap dipakai.'.($new->is_error ? ' '.$new->content : ''));
+            $new->delete();
+
+            return;
+        }
+
+        // Stopped halfway, or cut off by the provider: the whole one is worth more.
+        if ($new->is_truncated && ! $old->is_truncated) {
+            $this->addError('prompt', 'Jawaban baru tidak selesai, jadi jawaban lama tetap dipakai.');
+            $new->memories()->delete();
+            $new->delete();
+
+            return;
+        }
+
+        // Asked to remember something, the new answer usually says so again.
+        $new->memories()->exists()
+            ? $old->memories()->delete()
+            : $old->memories()->update(['chat_message_id' => $new->getKey()]);
+        $old->delete();
+    }
+
+    /**
      * The page calls this when a send got no usable response: the connection
      * dropped, or a server in front of PHP gave up waiting. PHP often carried
      * on regardless, so the message may be saved and its answer under way.
@@ -253,7 +396,7 @@ class Page extends Component
 
         $this->conversationId = $conversation->getKey();
         $this->prompt = '';
-        $this->uploads = [];
+        $this->clearUploads();
         $this->resetErrorBag();
 
         $this->dispatch('chat-conversation', id: $conversation->getKey());
@@ -267,9 +410,31 @@ class Page extends Component
      */
     public function dropUpload(int $index): void
     {
+        if (! isset($this->uploads[$index])) {
+            return;
+        }
+
+        $scanned = $this->pagesOf($this->uploads[$index]);
+
         unset($this->uploads[$index]);
         $this->uploads = array_values($this->uploads);
+        $this->pages = array_values(array_filter($this->pages, fn ($page): bool => ! in_array($page, $scanned, true)));
         $this->resetErrorBag('uploads');
+    }
+
+    /** chat.js asks this after uploading a PDF, and draws the pages when the answer is yes. */
+    public function needsPages(string $filename): bool
+    {
+        $this->skipRender();
+        @set_time_limit(180);
+
+        foreach ($this->uploads as $upload) {
+            if ($upload->getFilename() === $filename) {
+                return $upload->getMimeType() === 'application/pdf' && AttachmentExtractor::isScannedPdf($upload->getRealPath());
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -303,7 +468,7 @@ class Page extends Component
         }
 
         $this->imageMode = $nextImageMode;
-        $this->uploads = [];
+        $this->clearUploads();
         $this->resetErrorBag();
 
         if ($this->imageMode) {
@@ -344,7 +509,7 @@ class Page extends Component
     {
         $this->conversationId = null;
         $this->prompt = '';
-        $this->uploads = [];
+        $this->clearUploads();
         $this->resetErrorBag();
         $this->redirect(route('chat'), navigate: true);
     }
@@ -443,8 +608,7 @@ class Page extends Component
             'conversation' => $conversation,
             // An answer still being written by a request this page lost touch with.
             'generating' => $conversation !== null
-                && $conversation->messages->last()?->role === 'user'
-                && Cache::has(self::busyKey($conversation)),
+                && $this->isAwaited($conversation),
             'conversations' => $chatUser->conversations()->orderByDesc('updated_at')->take(50)->get(),
             'models' => $this->imageMode
                 ? AiModel::image()->orderByDesc('is_default')->orderBy('label')->get()
@@ -454,6 +618,8 @@ class Page extends Component
             'efforts' => ['low' => 'Ringkas', 'medium' => 'Seimbang', 'high' => 'Mendalam'],
             // 0 when PHP sets no ceiling; the page checks files against it before uploading.
             'uploadLimit' => UploadLimits::server(),
+            'maxPages' => self::MAX_PAGES,
+            'scannedPages' => array_map(fn (TemporaryUploadedFile $upload): int => count($this->pagesOf($upload)), $this->uploads),
             'imageSizes' => self::IMAGE_SIZES,
         ])->layout('layouts.chat', ['title' => $conversation?->title ?? 'Chat']);
     }
@@ -572,7 +738,7 @@ class Page extends Component
 
         try {
             $result = $client->chat(
-                $this->buildHistory($conversation),
+                ChatHistory::build($chatUser, $conversation, $model, $this->replacing),
                 $model->model_id,
                 $model->supports_effort ? $this->effort : null,
                 $onDelta,
@@ -595,7 +761,7 @@ class Page extends Component
             'content' => match (true) {
                 trim($content) !== '' => $content,
                 $facts !== [] => 'Baik, saya ingat.',
-                default => '(Tidak ada jawaban)',
+                default => self::NO_ANSWER,
             },
             'model' => $model->model_id,
             'effort' => $model->supports_effort ? $this->effort : null,
@@ -623,7 +789,7 @@ class Page extends Component
      */
     private function beat(ChatConversation $conversation): void
     {
-        Cache::put(self::busyKey($conversation), true, self::BUSY_SECONDS);
+        Cache::put(self::busyKey($conversation), $this->replacing ?? true, self::BUSY_SECONDS);
 
         if (AiClient::streamingEnabled()) {
             $this->stream('', el: '#chat-stream');
@@ -635,6 +801,56 @@ class Page extends Component
         return 'chat-busy:'.$conversation->getKey();
     }
 
+    /** Whether an answer is being written that this page does not show yet. */
+    private function isAwaited(ChatConversation $conversation): bool
+    {
+        $busy = Cache::get(self::busyKey($conversation));
+        $last = $conversation->messages->last();
+
+        // While an answer is written again the old one is still the last message.
+        return $busy !== null && ($last?->role === 'user' || ($busy !== true && (int) $busy === $last?->getKey()));
+    }
+
+    private function clearUploads(): void
+    {
+        $this->uploads = [];
+        $this->pages = [];
+    }
+
+    /**
+     * What chat.js puts in front of a page's name. The start of the temporary
+     * name is random; the rest can be the original name, which may be long.
+     */
+    private static function uploadKey(TemporaryUploadedFile $upload): string
+    {
+        return substr($upload->getFilename(), 0, 30);
+    }
+
+    /** @return list<TemporaryUploadedFile> in page order */
+    private function pagesOf(TemporaryUploadedFile $upload): array
+    {
+        $key = self::uploadKey($upload).'-';
+
+        $pages = array_filter($this->pages, fn ($page): bool => $page instanceof TemporaryUploadedFile
+            && str_starts_with($page->getClientOriginalName(), $key));
+
+        usort($pages, fn ($a, $b): int => strnatcmp($a->getClientOriginalName(), $b->getClientOriginalName()));
+
+        return $pages;
+    }
+
+    /** The name of an attached PDF that is nothing but pictures, or null. */
+    private function scanWithoutText(): ?string
+    {
+        foreach ($this->uploads as $upload) {
+            if ($this->pagesOf($upload) !== [] && AttachmentExtractor::extract($upload->getRealPath(), 'application/pdf') === null) {
+                return $upload->getClientOriginalName();
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Forget attachments whose temporary file is gone, and say whether any were.
      * It goes when a send stores it, so a page that never heard back from that
@@ -642,13 +858,16 @@ class Page extends Component
      */
     private function dropMissingUploads(): bool
     {
-        $present = array_values(array_filter(
-            $this->uploads,
-            fn ($upload): bool => $upload instanceof TemporaryUploadedFile && $upload->exists(),
-        ));
+        $exists = fn ($upload): bool => $upload instanceof TemporaryUploadedFile && $upload->exists();
+        $present = array_values(array_filter($this->uploads, $exists));
 
         $dropped = count($present) !== count($this->uploads);
         $this->uploads = $present;
+
+        // Pages can outlive their PDF: it may be removed while they are still arriving.
+        $keys = array_map(fn (TemporaryUploadedFile $upload): string => self::uploadKey($upload).'-', $present);
+        $this->pages = array_values(array_filter($this->pages, fn ($page): bool => $exists($page)
+            && Str::startsWith($page->getClientOriginalName(), $keys)));
 
         return $dropped;
     }
@@ -727,144 +946,7 @@ class Page extends Component
     }
 
     /**
-     * OpenAI-shaped message list for the provider.
-     *
-     * Images are only inlined for the newest user message; older ones degrade
-     * to a text placeholder so the payload stays small.
-     *
-     * @return list<array<string, mixed>>
-     */
-    private function buildHistory(ChatConversation $conversation): array
-    {
-        $messages = $conversation->messages()->get()->filter(
-            fn (ChatMessage $m) => ! $m->is_error && ! ($m->role === 'assistant' && $m->image_path)
-        );
-
-        $lastUserId = $messages->filter(fn (ChatMessage $m) => $m->role === 'user')->last()?->getKey();
-
-        $out = [];
-
-        foreach ($messages as $message) {
-            if ($message->role !== 'user') {
-                $out[] = ['role' => 'assistant', 'content' => (string) $message->content];
-
-                continue;
-            }
-
-            $text = (string) $message->content;
-            $images = [];
-
-            foreach ((array) $message->attachments as $attachment) {
-                if (! is_array($attachment)) {
-                    continue;
-                }
-
-                $mime = (string) ($attachment['mime'] ?? '');
-                $name = (string) ($attachment['name'] ?? 'berkas');
-
-                if (str_starts_with($mime, 'image/')) {
-                    if ($message->getKey() === $lastUserId) {
-                        $part = $this->imagePart($attachment);
-
-                        if ($part !== null) {
-                            $images[] = $part;
-                        }
-                    } else {
-                        $text .= "\n[gambar: {$name}]";
-                    }
-
-                    continue;
-                }
-
-                if (isset($attachment['text']) && is_string($attachment['text']) && $attachment['text'] !== '') {
-                    $text .= "\n\n--- {$name} ---\n".$attachment['text'];
-                } else {
-                    $text .= "\n\n--- {$name} ---\n(Teks tidak bisa dibaca)";
-                }
-            }
-
-            if ($images !== []) {
-                $parts = $text !== '' ? [['type' => 'text', 'text' => $text]] : [];
-
-                $out[] = ['role' => 'user', 'content' => array_merge($parts, $images)];
-            } else {
-                $out[] = ['role' => 'user', 'content' => $text];
-            }
-        }
-
-        // Drop the oldest turns until the prompt fits the character budget.
-        while (count($out) > 1 && $this->historySize($out) > self::HISTORY_CHARS) {
-            array_shift($out);
-        }
-
-        // Some providers reject a conversation that opens with the assistant.
-        while (count($out) > 1 && $out[0]['role'] === 'assistant') {
-            array_shift($out);
-        }
-
-        // After trimming, so the instructions and memories are never what gets dropped.
-        array_unshift($out, [
-            'role' => 'system',
-            'content' => (new ChatRecall)->systemPrompt($this->chatUser(), $conversation),
-        ]);
-
-        return array_values($out);
-    }
-
-    /**
-     * @param  array<string, mixed>  $attachment
-     * @return array<string, mixed>|null
-     */
-    private function imagePart(array $attachment): ?array
-    {
-        $path = (string) ($attachment['path'] ?? '');
-        $disk = Storage::disk('local');
-
-        if ($path === '' || ! $disk->exists($path)) {
-            return null;
-        }
-
-        $bytes = $disk->get($path);
-
-        if ($bytes === null || $bytes === '') {
-            return null;
-        }
-
-        $mime = (string) ($attachment['mime'] ?? 'image/png');
-
-        return [
-            'type' => 'image_url',
-            'image_url' => ['url' => 'data:'.$mime.';base64,'.base64_encode($bytes)],
-        ];
-    }
-
-    /**
-     * @param  list<array<string, mixed>>  $messages
-     */
-    private function historySize(array $messages): int
-    {
-        $size = 0;
-
-        foreach ($messages as $message) {
-            $content = $message['content'] ?? '';
-
-            if (is_string($content)) {
-                $size += strlen($content);
-
-                continue;
-            }
-
-            foreach ((array) $content as $part) {
-                // Text only: one photo's base64 would otherwise use up the budget.
-                $size += isset($part['text']) ? strlen((string) $part['text']) : 0;
-            }
-        }
-
-        return $size;
-    }
-
-    /**
-     * @return list<array{path: string, name: string, mime: string, text: ?string}>
+     * @return list<array{path: string, name: string, mime: string, text: ?string, truncated?: true, pages?: list<string>, page_count?: int}>
      */
     private function storeUploads(): array
     {
@@ -877,17 +959,38 @@ class Page extends Component
         $stored = [];
 
         foreach ($this->uploads as $upload) {
+            // First: they are found by the temporary name, which store() ends.
+            $pages = $this->pagesOf($upload);
             $path = $upload->store("chat/{$chatUser->getKey()}", 'local');
             // Not $upload->getMimeType(): store() moved the temporary file away,
             // so outside tests it would come back empty.
             $mime = $disk->mimeType($path) ?: 'application/octet-stream';
 
-            $stored[] = [
+            $text = AttachmentExtractor::extract($disk->path($path), $mime);
+
+            $attachment = [
                 'path' => $path,
                 'name' => $upload->getClientOriginalName(),
                 'mime' => $mime,
-                'text' => AttachmentExtractor::extract($disk->path($path), $mime),
+                'text' => $text,
             ];
+
+            if ($text !== null && mb_strlen($text) >= AttachmentExtractor::MAX_CHARS) {
+                $attachment['truncated'] = true;
+            }
+
+            if ($mime === 'application/pdf' && $pages !== []) {
+                // "<key>-<page>-of-<total>.jpg", because the last pages of a long scan are not sent.
+                preg_match('/-of-(\d{1,5})\.jpg$/', $pages[0]->getClientOriginalName(), $total);
+
+                $attachment['page_count'] = max(count($pages), (int) ($total[1] ?? 0));
+                $attachment['pages'] = array_map(
+                    fn (TemporaryUploadedFile $page): string => $page->store("chat/{$chatUser->getKey()}", 'local'),
+                    $pages,
+                );
+            }
+
+            $stored[] = $attachment;
         }
 
         return $stored;
@@ -913,6 +1016,12 @@ class Page extends Component
 
             return $upload->getClientOriginalName().' ('.self::megabytes($size).') terlalu besar untuk diolah server ini. '
                 .($image ? 'Kecilkan gambarnya dulu.' : 'Pisahkan atau kecilkan berkasnya, atau naikkan memory_limit PHP di hosting.');
+        }
+
+        $pages = array_sum(array_map(fn (TemporaryUploadedFile $page): int => $page->getSize(), $this->pages));
+
+        if (! AttachmentExtractor::fits($pages * 4)) {
+            return 'Halaman hasil scan ('.self::megabytes($pages).') terlalu besar untuk diolah server ini. Lampirkan lebih sedikit halaman.';
         }
 
         return null;
