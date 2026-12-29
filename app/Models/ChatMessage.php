@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Services\ChatHistory;
+use App\Services\ChatTools\Toolbox;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class ChatMessage extends Model
@@ -37,6 +40,73 @@ class ChatMessage extends Model
             'is_error' => 'boolean',
             'is_truncated' => 'boolean',
         ];
+    }
+
+    /**
+     * Change one attachment. Pages of an old PDF can arrive while an answer is
+     * being written, so each writer works on what is stored now.
+     *
+     * @param  callable(array<string, mixed>): (array<string, mixed>|null)  $change  null leaves it as it is
+     */
+    public function changeAttachment(int $index, callable $change): bool
+    {
+        return DB::transaction(function () use ($index, $change): bool {
+            $fresh = self::whereKey($this->getKey())->lockForUpdate()->first();
+            $attachments = (array) $fresh?->attachments;
+            $new = is_array($attachments[$index] ?? null) ? $change($attachments[$index]) : null;
+
+            if ($new === null) {
+                return false;
+            }
+
+            $attachments[$index] = $new;
+
+            return $fresh->update(['attachments' => $attachments]);
+        });
+    }
+
+    /**
+     * What the user should know about how much of a document was read.
+     *
+     * @param  array<string, mixed>  $attachment
+     * @return list<string>
+     */
+    public function attachmentNotes(array $attachment): array
+    {
+        $word = ($attachment['mime'] ?? '') === Toolbox::DOCX;
+        $pages = ChatHistory::pictures($attachment);
+        $total = max(count($pages), (int) ($attachment['page_count'] ?? 0));
+        // Those the provider got too many of, and those that were never drawn.
+        $unsent = $pages === [] ? [] : array_values(array_unique([
+            ...array_map(intval(...), (array) ($attachment['unsent'] ?? [])),
+            ...array_diff(range(1, $total), array_keys($pages)),
+        ]));
+        $blind = ($attachment['blind'] ?? false) === true;
+        $notes = [];
+
+        if ($pages !== [] && ($attachment['once'] ?? false) !== true) {
+            $notes[] = 'Hasil scan · '.count($pages)." dari {$total} halaman dibaca";
+        } elseif ($pages !== [] && ! $blind) {
+            $notes[] = $unsent === []
+                ? 'Gambarnya ikut dibaca'
+                : ($total - count($unsent))." dari {$total} ".($word ? 'gambar ikut dibaca' : 'halaman dibaca beserta gambarnya');
+        }
+
+        if ($pages !== [] && $blind) {
+            $notes[] = 'Gambarnya tidak terbaca oleh model ini · pilih model yang bisa membaca gambar';
+        } elseif ($unsent !== [] && count($unsent) < $total) {
+            $notes[] = ($word ? 'Tidak terkirim: gambar ' : 'Gambarnya tidak terkirim: halaman ').ChatHistory::ranges($unsent);
+        }
+
+        if (($attachment['unreadable'] ?? 0) > 0) {
+            $notes[] = "{$attachment['unreadable']} grafik atau gambar tidak terbaca · simpan Word-nya sebagai PDF, lalu lampirkan";
+        }
+
+        if (($attachment['truncated'] ?? false) === true) {
+            $notes[] = 'Dokumen sangat panjang · hanya bagian awal yang dibaca';
+        }
+
+        return $notes === [] && ($attachment['text'] ?? null) === null ? ['Isinya tidak bisa dibaca AI'] : $notes;
     }
 
     /** @return BelongsTo<ChatConversation, $this> */

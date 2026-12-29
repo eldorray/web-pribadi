@@ -53,15 +53,9 @@
                         <x-icon name="attach_file" :size="14" />
                         {{ $name }}
                     </a>
-                    @if (($attachment['pages'] ?? []) !== [])
-                        <small class="chat-bubble__note">
-                            Hasil scan · {{ count($attachment['pages']) }} dari {{ $attachment['page_count'] ?? count($attachment['pages']) }} halaman dibaca
-                        </small>
-                    @elseif (($attachment['truncated'] ?? false) === true)
-                        <small class="chat-bubble__note">Dokumen sangat panjang · hanya bagian awal yang dibaca</small>
-                    @elseif (($attachment['text'] ?? null) === null)
-                        <small class="chat-bubble__note">Isinya tidak bisa dibaca AI</small>
-                    @endif
+                    @foreach ($message->attachmentNotes($attachment) as $note)
+                        <small class="chat-bubble__note">{{ $note }}</small>
+                    @endforeach
                 @endif
             @endforeach
         </div>

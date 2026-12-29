@@ -17,7 +17,7 @@ const IMAGE_EDGE = 2048;
 /** A picture already this small, in a format the server takes, goes up untouched. */
 const IMAGE_KEEP_BYTES = 1.5 * 1024 * 1024;
 const MAX_ATTACHMENTS = 5;
-/** Pages of a scan sent per request, so one stays well under PHP's default 8 MB. */
+/** Pages of a PDF sent per request, so one stays well under PHP's default 8 MB. */
 const PAGES_PER_UPLOAD = 4;
 /** Calls that write an answer, and so keep the composer busy until they end. */
 const ANSWERING = ['send', 'retry', 'editMessage', 'regenerate'];
@@ -295,8 +295,9 @@ function upload(wire, property, files, onProgress) {
 }
 
 /**
- * A scanned PDF holds no text, only pictures of pages. Draw those and upload
- * them next to the file. Returns what the user should know, or ''.
+ * The text of a PDF says nothing about its photos, charts and diagrams, and a
+ * scan holds no text at all. Draw such pages and upload them next to the file.
+ * Returns what the user should know, or ''.
  */
 async function attachPages(wire, file, temporaryName, label, maxPages) {
     showNotice(`Memeriksa ${label}…`);
@@ -306,23 +307,21 @@ async function attachPages(wire, file, temporaryName, label, maxPages) {
     try {
         scanned = await wire.needsPages(temporaryName);
     } catch (_) {
-        return `${file.name} terlampir, tetapi belum diperiksa apakah hasil scan. Kalau AI tidak bisa membacanya, hapus lalu lampirkan lagi.`;
+        return `${file.name} terlampir, tetapi gambarnya belum diperiksa. Kalau AI tidak bisa membacanya, hapus lalu lampirkan lagi.`;
     }
-
-    if (!scanned) return '';
 
     const taken = Array.from(document.querySelectorAll('[data-chat-pages]'))
         .reduce((sum, chip) => sum + (Number(chip.dataset.chatPages) || 0), 0);
     const room = maxPages - taken;
 
     if (room <= 0) {
-        return `${file.name} adalah hasil scan, tetapi jatah ${maxPages} halaman per pesan sudah terpakai. Kirim di pesan terpisah.`;
+        return `Jatah ${maxPages} halaman bergambar per pesan sudah terpakai, jadi gambar di ${file.name} tidak ikut dibaca. Kirim di pesan terpisah.`;
     }
 
     // The server recognises the pages of a file by this name, see Page::uploadKey().
     const key = temporaryName.slice(0, 30);
     let waiting = [];
-    let sent = 0;
+    let arrived = 0;
 
     const flush = async () => {
         if (waiting.length === 0) return;
@@ -330,24 +329,32 @@ async function attachPages(wire, file, temporaryName, label, maxPages) {
         const { state } = await upload(wire, 'pages', waiting, () => {});
         if (state !== 'ok') throw new Error(`Uploading pages ${state}.`);
 
-        sent += waiting.length;
+        arrived += waiting.length;
         waiting = [];
     };
 
     try {
         const { drawPages } = await import('./pdf-pages.js');
 
-        const total = await drawPages(file, room, async (blob, page, pages) => {
-            showNotice(`Membaca halaman scan ${label}… ${page}/${Math.min(room, pages)}`);
-            waiting.push(new File([blob], `${key}-${page}-of-${pages}.jpg`, { type: 'image/jpeg' }));
-            if (waiting.length >= PAGES_PER_UPLOAD) await flush();
+        const { total, sent } = await drawPages(file, {
+            limit: room,
+            taken,
+            scanned,
+            onSurvey: (page, pages) => showNotice(`Mencari gambar di ${label}… ${page}/${pages}`),
+            onPage: async (blob, page, pages, pictured, count) => {
+                showNotice(`Menyiapkan gambar halaman ${label}… ${arrived + waiting.length + 1}/${count}`);
+                waiting.push(new File([blob], `${key}-${page}-of-${pages}${pictured ? '-p' : ''}.jpg`, { type: 'image/jpeg' }));
+                if (waiting.length >= PAGES_PER_UPLOAD) await flush();
+            },
         });
 
         await flush();
 
-        return total > sent
-            ? `${file.name} hasil scan dengan ${total} halaman. Hanya ${sent} halaman pertama yang dibaca; kirim sisanya sebagai PDF terpisah.`
-            : '';
+        if (sent.length === 0 || sent.length === total) return '';
+
+        return scanned
+            ? `${file.name} hasil scan dengan ${total} halaman. Hanya ${sent.length} halaman pertama yang dibaca; kirim sisanya sebagai PDF terpisah.`
+            : `${file.name} punya ${total} halaman. Teksnya dibaca semua, tetapi gambarnya hanya dari ${sent.length} halaman, yang bergambar didahulukan.`;
     } catch (error) {
         console.error(error);
 
@@ -355,10 +362,134 @@ async function attachPages(wire, file, temporaryName, label, maxPages) {
             return `${file.name} dikunci kata sandi, jadi isinya tidak bisa dibaca. Lampirkan versi tanpa kata sandi.`;
         }
 
-        return sent > 0
-            ? `Hanya ${sent} halaman pertama ${file.name} yang bisa dibaca.`
+        if (!scanned) {
+            return `Teks ${file.name} terbaca, tetapi gambarnya ${arrived > 0 ? `hanya dari ${arrived} halaman` : 'tidak'}. Coba lampirkan lagi kalau gambarnya penting.`;
+        }
+
+        return arrived > 0
+            ? `Hanya ${arrived} halaman pertama ${file.name} yang bisa dibaca.`
             : `Halaman ${file.name} tidak bisa dibaca. Coba lampirkan lagi, atau foto halamannya.`;
     }
+}
+
+/** Addresses of old PDFs already taken up by this tab. */
+const oldFilesSeen = new Set();
+let oldFilesRunning = false;
+
+/**
+ * PDFs attached before their pictures were looked at: draw them while the
+ * conversation is open, so they go along with the next question. In the
+ * background, and quiet when it fails; the text can be read either way.
+ */
+async function prepareOldFiles() {
+    const list = document.querySelector('[data-chat-old-files]');
+    if (!list || oldFilesRunning) return;
+
+    let files;
+
+    try {
+        files = JSON.parse(list.dataset.chatOldFiles).filter((item) => !oldFilesSeen.has(item.pages));
+    } catch (_) {
+        return;
+    }
+
+    if (files.length === 0) return;
+
+    const status = document.querySelector('[data-chat-preparing]');
+    let room = Number(list.dataset.maxPages) || 0;
+    let taken = 0;
+
+    oldFilesRunning = true;
+    if (status) status.hidden = false;
+
+    try {
+        for (const item of files) {
+            // The user went on to another conversation, or this one has had its share.
+            if (!list.isConnected || room <= 0) break;
+
+            oldFilesSeen.add(item.pages);
+
+            try {
+                const count = await prepareOldFile(item, room, taken);
+                room -= count;
+                taken += count;
+            } catch (error) {
+                console.warn('Old attachment not prepared.', error);
+            }
+        }
+    } finally {
+        oldFilesRunning = false;
+        if (status) status.hidden = true;
+    }
+
+    // Opened meanwhile, that conversation has not been looked at.
+    if (!list.isConnected) prepareOldFiles();
+}
+
+async function prepareOldFile(item, limit, taken) {
+    const run = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+    const post = async (step, fields = []) => {
+        const body = new FormData();
+        body.append('step', step);
+        body.append('run', run);
+        fields.forEach(([name, value]) => body.append(name, value));
+
+        const response = await fetch(item.pages, {
+            method: 'POST',
+            headers: {
+                Accept: 'application/json',
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
+            },
+            body,
+        });
+
+        if (!response.ok && response.status !== 423) throw new Error(`Step ${step}: HTTP ${response.status}.`);
+
+        return response.status;
+    };
+
+    await post('start');
+
+    const response = await fetch(item.file);
+    if (!response.ok) throw new Error(`HTTP ${response.status}.`);
+
+    const file = await response.blob();
+    const { drawPages } = await import('./pdf-pages.js');
+    let waiting = [];
+    let result = { total: 0, sent: [], pictured: [] };
+
+    const flush = async () => {
+        if (waiting.length > 0) await post('pages', waiting.flat());
+        waiting = [];
+    };
+
+    try {
+        result = await drawPages(file, {
+            limit,
+            taken,
+            scanned: item.scanned,
+            onPage: async (blob, page) => {
+                waiting.push([['numbers[]', page], ['pages[]', new File([blob], `${page}.jpg`, { type: 'image/jpeg' })]]);
+                if (waiting.length >= PAGES_PER_UPLOAD) await flush();
+            },
+        });
+    } catch (error) {
+        // Broken or locked: there is nothing to try again. Anything else may be the connection.
+        if (!['PasswordException', 'InvalidPDFException'].includes(error?.name)) throw error;
+    }
+
+    await flush();
+
+    const pictured = result.pictured.filter((page) => result.sent.includes(page));
+    const fields = [['total', result.total], ...pictured.map((page) => ['pictured[]', page])];
+
+    // An answer in progress has not seen these pages; it must end first.
+    for (let wait = 0; await post('done', fields) === 423 && wait < 100; wait++) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+
+    return result.sent.length;
 }
 
 async function attachFiles(input) {
@@ -793,6 +924,7 @@ function initChat() {
     setupCopyButtons();
     setupThreadObserver();
     registerConversationListener();
+    prepareOldFiles();
 }
 
 document.addEventListener('livewire:init', registerChatRequestHooks);

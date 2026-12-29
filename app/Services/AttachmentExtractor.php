@@ -87,6 +87,12 @@ final class AttachmentExtractor
         return mb_strlen($text) < self::TEXT_PER_PAGE * $pages;
     }
 
+    /** The same question for a file whose text was taken out before. */
+    public static function isScan(?string $text, int $pages): bool
+    {
+        return mb_strlen((string) preg_replace('/\s+/', '', (string) $text)) < self::TEXT_PER_PAGE * $pages;
+    }
+
     /**
      * Whether a file of this size can be read within PHP's memory limit. The
      * parser holds the file once and its text objects besides; measured, a

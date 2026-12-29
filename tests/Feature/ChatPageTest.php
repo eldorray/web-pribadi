@@ -428,7 +428,7 @@ class ChatPageTest extends TestCase
         $this->fakeChat();
 
         $this->pageWithScan(12, 35)
-            ->assertSee('12 hal. scan')
+            ->assertSee('12 hal. bergambar')
             ->set('prompt', 'Ringkas')
             ->call('send')
             ->assertHasNoErrors()
@@ -440,8 +440,9 @@ class ChatPageTest extends TestCase
 
         $widths = array_map(
             fn (array $part): int => getimagesizefromstring(base64_decode(explode(',', $part['image_url']['url'])[1]))[0],
-            array_slice($content, 1),
+            array_values(array_filter($content, fn (array $part): bool => $part['type'] === 'image_url')),
         );
+        $this->assertSame('[scan.pdf, halaman 2]', $content[3]['text']);
         $this->assertSame(range(11, 22), $widths);
     }
 

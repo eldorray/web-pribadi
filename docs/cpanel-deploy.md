@@ -193,6 +193,20 @@ jawaban. Berkas asli tidak pernah ditimpa.
 - Setiap pemakaian alat adalah satu permintaan tambahan ke penyedia, jadi token yang terpakai lebih
   banyak daripada jawaban biasa.
 
+### Gambar di dalam PDF dan Word
+
+- PDF yang memuat foto, grafik, atau bangun geometri dikirim juga sebagai gambar per halaman,
+  paling banyak 50 halaman per pesan. Browser pengguna yang menggambarnya, jadi hosting tidak
+  butuh Imagick atau Ghostscript. PDF tanpa gambar hanya dikirim teksnya.
+- Gambar di Word diambil satu per satu dengan ekstensi `gd`. Grafik bawaan Word dan gambar
+  WMF/EMF tidak terbaca; simpan dokumennya sebagai PDF kalau itu penting.
+- Gambar itu dikirim sekali. Di pertanyaan berikutnya model memintanya lagi lewat alat kalau perlu,
+  jadi penyedia harus mendukung *tool calling*. Foto dan PDF hasil scan dikirim di setiap pertanyaan.
+- PDF di percakapan lama disiapkan saat percakapannya dibuka, lalu ikut di pertanyaan berikutnya.
+- Kalau penyedia menolak permintaan dengan banyak gambar, chat mencoba lagi dengan 20 lalu 8 gambar,
+  dan mencatat di bawah lampiran halaman mana yang tidak terkirim.
+- Model harus dicentang **Baca gambar** di `/admin/chat-ai`.
+
 ### Ukuran lampiran
 
 Chat tidak punya batas ukuran lampiran sendiri. Yang masih membatasi adalah server:

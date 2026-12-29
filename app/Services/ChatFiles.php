@@ -28,8 +28,9 @@ final class ChatFiles
                 continue;
             }
 
-            // A scanned PDF also has its pages stored as pictures.
-            foreach ([$attachment['path'] ?? null, ...(array) ($attachment['pages'] ?? [])] as $path) {
+            // Pages and pictures inside a document are stored next to it, also
+            // those of an old PDF that is only half prepared.
+            foreach ([$attachment['path'] ?? null, ...(array) ($attachment['pages'] ?? []), ...(array) ($attachment['preparing']['pages'] ?? [])] as $path) {
                 if (is_string($path) && $path !== '') {
                     $disk->delete($path);
                 }

@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ChatAuthController;
 use App\Http\Controllers\ChatFileController;
+use App\Http\Controllers\ChatPagesController;
 use App\Http\Controllers\ChatStopController;
 use App\Http\Controllers\FrontendController;
 use App\Http\Controllers\GradingExportController;
@@ -51,6 +52,7 @@ Route::prefix('chat')->group(function () {
         Route::post('/penilaian/items/{item}/grade', [GradingProcessController::class, 'grade'])->name('chat.grading.items.grade')->whereNumber('item');
         Route::get('/penilaian/items/{item}/file/{index}', [GradingUploadController::class, 'file'])->name('chat.grading.file')->whereNumber(['item', 'index']);
         Route::get('/file/{message}/{index}', ChatFileController::class)->name('chat.file');
+        Route::post('/file/{message}/{index}/pages', ChatPagesController::class)->name('chat.file.pages')->whereNumber(['message', 'index']);
         Route::get('/{conversation?}', Page::class)->name('chat')->whereNumber('conversation');
     });
 });

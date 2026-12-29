@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Chat;
 
+use App\Http\Controllers\ChatPagesController;
 use App\Models\AiModel;
 use App\Models\ChatConversation;
 use App\Models\ChatMessage;
@@ -16,6 +17,7 @@ use App\Services\ChatFiles;
 use App\Services\ChatHistory;
 use App\Services\ChatRecall;
 use App\Services\ChatTools\Toolbox;
+use App\Services\WordPictures;
 use App\Support\UploadLimits;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -47,8 +49,8 @@ class Page extends Component
 
     private const MAX_PROMPT = 20000;
 
-    /** Pages of scanned PDFs sent along as pictures, per message. chat.js stops there too. */
-    private const MAX_PAGES = 20;
+    /** Pages of PDFs sent along as pictures, per message. chat.js stops there too. */
+    private const MAX_PAGES = ChatHistory::PAGES;
 
     private const NO_ANSWER = '(Tidak ada jawaban)';
 
@@ -77,8 +79,8 @@ class Page extends Component
     public array $uploads = [];
 
     /**
-     * Pages of scanned PDFs, drawn by the browser: most hosting cannot. Each is
-     * named after the upload it belongs to, see uploadKey().
+     * Pages of PDFs that hold pictures, drawn by the browser: most hosting cannot.
+     * Each is named after the upload it belongs to, see uploadKey().
      *
      * @var array<int, TemporaryUploadedFile>
      */
@@ -126,8 +128,8 @@ class Page extends Component
         ], [
             'prompt.max' => 'Pesan terlalu panjang.',
             'uploads.max' => 'Maksimal 5 lampiran per pesan.',
-            'pages.max' => 'Halaman hasil scan terlalu banyak. Maksimal '.self::MAX_PAGES.' halaman per pesan.',
-            'pages.*' => 'Halaman hasil scan tidak bisa dipakai. Lampirkan lagi PDF-nya.',
+            'pages.max' => 'Halaman bergambar terlalu banyak. Maksimal '.self::MAX_PAGES.' halaman per pesan.',
+            'pages.*' => 'Gambar halaman tidak bisa dipakai. Lampirkan lagi PDF-nya.',
             'uploads.*.mimes' => 'Lampiran harus gambar, PDF, Word (.docx), Excel (.xlsx), CSV, atau teks.',
         ]);
 
@@ -427,7 +429,7 @@ class Page extends Component
         $this->resetErrorBag('uploads');
     }
 
-    /** chat.js asks this after uploading a PDF, and draws the pages when the answer is yes. */
+    /** chat.js asks this after uploading a PDF: every page of a scan is drawn, of others only if they hold pictures. */
     public function needsPages(string $filename): bool
     {
         $this->skipRender();
@@ -624,9 +626,37 @@ class Page extends Component
             // 0 when PHP sets no ceiling; the page checks files against it before uploading.
             'uploadLimit' => UploadLimits::server(),
             'maxPages' => self::MAX_PAGES,
-            'scannedPages' => array_map(fn (TemporaryUploadedFile $upload): int => count($this->pagesOf($upload)), $this->uploads),
+            'drawnPages' => array_map(fn (TemporaryUploadedFile $upload): int => count($this->pagesOf($upload)), $this->uploads),
+            'oldFiles' => $conversation !== null ? $this->oldPdfs($conversation) : [],
             'imageSizes' => self::IMAGE_SIZES,
         ])->layout('layouts.chat', ['title' => $conversation?->title ?? 'Chat']);
+    }
+
+    /**
+     * PDFs attached before their pictures were looked at, newest first. The page
+     * draws them in the background, and they go along with the next question.
+     *
+     * @return list<array{file: string, pages: string, scanned: bool}> addresses
+     */
+    private function oldPdfs(ChatConversation $conversation): array
+    {
+        $files = [];
+
+        foreach ($conversation->messages->reverse() as $message) {
+            foreach ($message->role === 'user' ? (array) $message->attachments : [] as $index => $attachment) {
+                if (is_array($attachment) && ChatPagesController::isWaiting($attachment)) {
+                    $route = ['message' => $message->getKey(), 'index' => $index];
+                    $files[] = [
+                        'file' => route('chat.file', $route),
+                        'pages' => route('chat.file.pages', $route),
+                        // Its text was read back then: none at all means pictures of pages.
+                        'scanned' => trim((string) ($attachment['text'] ?? '')) === '',
+                    ];
+                }
+            }
+        }
+
+        return $files;
     }
 
     // ── Internals ───────────────────────────────────────────────────────────
@@ -755,11 +785,18 @@ class Page extends Component
             }
         };
 
-        $tools = new Toolbox($conversation, $this->replacing, fn () => $this->beat($conversation));
+        if ($model->supports_vision) {
+            $this->prepareOldWordFiles($conversation);
+        }
+
+        $tools = new Toolbox($conversation, $this->replacing, fn () => $this->beat($conversation), (bool) $model->supports_vision);
+        $report = null;
 
         try {
             $result = (new ChatAgent($client, $tools, $onDelta, $onStatus, $this->stopSignal()))->answer(
-                fn (?Toolbox $tools): array => ChatHistory::build($chatUser, $conversation, $model, $this->replacing, $tools),
+                function (?Toolbox $tools, int $pictures) use ($chatUser, $conversation, $model, &$report): array {
+                    return ChatHistory::build($chatUser, $conversation, $model, $this->replacing, $tools, $pictures, $report);
+                },
                 $model,
                 $model->supports_effort ? $this->effort : null,
             );
@@ -798,9 +835,91 @@ class Page extends Component
             throw $e;
         }
 
+        $this->noteWhatWasSeen($conversation, (array) $report);
         (new ChatRecall)->remember($chatUser, $answer, $facts);
 
         $conversation->touch();
+    }
+
+    /**
+     * Keep with each document which of its pictures did not reach the model, so
+     * the thread can say so.
+     *
+     * @param  list<array{message: int, index: int, unsent: list<int>, blind: bool}>  $report
+     */
+    private function noteWhatWasSeen(ChatConversation $conversation, array $report): void
+    {
+        foreach ($report as $seen) {
+            $conversation->messages()->find($seen['message'])?->changeAttachment($seen['index'], function (array $attachment) use ($seen): ?array {
+                $notes = array_filter(['unsent' => $seen['unsent'], 'blind' => $seen['blind']]);
+                $new = array_diff_key($attachment, ['unsent' => 1, 'blind' => 1]) + $notes;
+
+                return $new == $attachment ? null : $new;
+            });
+        }
+    }
+
+    /**
+     * Word files attached before their pictures were looked at. Unlike a PDF
+     * they need no browser, so this waits until the next question.
+     */
+    private function prepareOldWordFiles(ChatConversation $conversation): void
+    {
+        $newest = (int) $conversation->messages()->where('role', 'user')->max('id');
+        $disk = Storage::disk('local');
+
+        foreach ($conversation->messages()->where('role', 'user')->get() as $message) {
+            foreach ((array) $message->attachments as $index => $attachment) {
+                if (! is_array($attachment) || ($attachment['mime'] ?? '') !== Toolbox::DOCX || isset($attachment['surveyed'])
+                    || ! $disk->exists((string) ($attachment['path'] ?? ''))) {
+                    continue;
+                }
+
+                $this->beat($conversation);
+                $pictures = $this->wordPictures($attachment['path']);
+                $message->changeAttachment($index, fn (array $attachment): array => $pictures + ['since' => $newest, 'surveyed' => true] + $attachment);
+            }
+        }
+    }
+
+    /**
+     * The pictures in a Word file, stored next to it, and its text with their places marked.
+     *
+     * @return array<string, mixed> what to add to the attachment
+     */
+    private function wordPictures(string $path): array
+    {
+        $disk = Storage::disk('local');
+        $word = WordPictures::read($disk->path($path));
+
+        if ($word === null) {
+            return [];
+        }
+
+        $pages = [];
+        $unreadable = $word->unreadable;
+
+        foreach (array_slice($word->pictures, 0, self::MAX_PAGES) as $index => $name) {
+            $picture = $word->jpeg($name);
+
+            if ($picture === null) {
+                $unreadable++;
+
+                continue;
+            }
+
+            $pages[$index + 1] = "chat/{$this->chatUser()->getKey()}/".Str::uuid().'.jpg';
+            $disk->put($pages[$index + 1], $picture);
+        }
+
+        return ($word->text !== '' ? ['text' => $word->text] : [])
+            + ($unreadable > 0 ? ['unreadable' => $unreadable] : [])
+            + ($pages !== [] ? [
+                'pages' => array_values($pages),
+                'page_numbers' => array_keys($pages),
+                'page_count' => count($word->pictures),
+                'once' => true,
+            ] : []);
     }
 
     /**
@@ -826,7 +945,7 @@ class Page extends Component
         }
     }
 
-    private static function busyKey(ChatConversation $conversation): string
+    public static function busyKey(ChatConversation $conversation): string
     {
         return 'chat-busy:'.$conversation->getKey();
     }
@@ -976,7 +1095,7 @@ class Page extends Component
     }
 
     /**
-     * @return list<array{path: string, name: string, mime: string, text: ?string, truncated?: true, pages?: list<string>, page_count?: int}>
+     * @return list<array<string, mixed>> path, name, mime and text; the rest is described in ChatHistory
      */
     private function storeUploads(): array
     {
@@ -1010,14 +1129,34 @@ class Page extends Component
             }
 
             if ($mime === 'application/pdf' && $pages !== []) {
-                // "<key>-<page>-of-<total>.jpg", because the last pages of a long scan are not sent.
-                preg_match('/-of-(\d{1,5})\.jpg$/', $pages[0]->getClientOriginalName(), $total);
+                // "<key>-<page>-of-<total>.jpg", because not every page of a long file
+                // is sent, with "-p" before the dot when there is a picture on it.
+                $names = array_map(function (TemporaryUploadedFile $page): array {
+                    preg_match('/-(\d{1,5})-of-(\d{1,5})(-p)?\.jpg$/', $page->getClientOriginalName(), $parts);
 
-                $attachment['page_count'] = max(count($pages), (int) ($total[1] ?? 0));
+                    return [(int) ($parts[1] ?? 0), (int) ($parts[2] ?? 0), isset($parts[3])];
+                }, $pages);
+
+                $attachment['page_numbers'] = array_column($names, 0);
+                $attachment['page_count'] = max(count($pages), ...array_column($names, 1));
                 $attachment['pages'] = array_map(
                     fn (TemporaryUploadedFile $page): string => $page->store("chat/{$chatUser->getKey()}", 'local'),
                     $pages,
                 );
+
+                if (! AttachmentExtractor::isScan($text, $attachment['page_count'])) {
+                    $attachment['once'] = true;
+                    $attachment['pictured'] = array_column(array_filter($names, fn (array $name): bool => $name[2]), 0);
+                }
+            }
+
+            if ($mime === Toolbox::DOCX) {
+                $attachment = $this->wordPictures($path) + $attachment;
+            }
+
+            // Its pictures were looked for, so opening the conversation later need not.
+            if ($mime === 'application/pdf' || $mime === Toolbox::DOCX) {
+                $attachment['surveyed'] = true;
             }
 
             $stored[] = $attachment;
@@ -1046,12 +1185,6 @@ class Page extends Component
 
             return $upload->getClientOriginalName().' ('.self::megabytes($size).') terlalu besar untuk diolah server ini. '
                 .($image ? 'Kecilkan gambarnya dulu.' : 'Pisahkan atau kecilkan berkasnya, atau naikkan memory_limit PHP di hosting.');
-        }
-
-        $pages = array_sum(array_map(fn (TemporaryUploadedFile $page): int => $page->getSize(), $this->pages));
-
-        if (! AttachmentExtractor::fits($pages * 4)) {
-            return 'Halaman hasil scan ('.self::megabytes($pages).') terlalu besar untuk diolah server ini. Lampirkan lebih sedikit halaman.';
         }
 
         return null;

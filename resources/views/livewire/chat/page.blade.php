@@ -251,10 +251,10 @@
                 @if ($uploads !== [])
                     <div class="chat-chips">
                         @foreach ($uploads as $index => $upload)
-                            <span class="chat-chip" wire:key="upload-{{ $index }}" data-chat-pages="{{ $scannedPages[$index] ?? 0 }}">
+                            <span class="chat-chip" wire:key="upload-{{ $index }}" data-chat-pages="{{ $drawnPages[$index] ?? 0 }}">
                                 <span class="chat-chip__name">{{ $upload->getClientOriginalName() }}</span>
-                                @if (($scannedPages[$index] ?? 0) > 0)
-                                    <span class="chat-chip__pages">{{ $scannedPages[$index] }} hal. scan</span>
+                                @if (($drawnPages[$index] ?? 0) > 0)
+                                    <span class="chat-chip__pages">{{ $drawnPages[$index] }} hal. bergambar</span>
                                 @endif
                                 <button type="button" wire:click="dropUpload({{ $index }})"
                                     aria-label="Hapus lampiran {{ $upload->getClientOriginalName() }}">
@@ -325,6 +325,11 @@
                     @endunless
                 </div>
             </form>
+
+            @if ($oldFiles !== [])
+                <div data-chat-old-files="{{ json_encode($oldFiles) }}" data-max-pages="{{ $maxPages }}" hidden></div>
+            @endif
+            <p class="chat-composer__hint" data-chat-preparing role="status" wire:ignore hidden>Menyiapkan gambar PDF di percakapan ini… Kamu tetap bisa mengetik.</p>
 
             {{-- Filled in by chat.js when a send gets no response from the server. --}}
             <p class="chat-composer__hint" data-chat-notice role="status" wire:ignore hidden></p>

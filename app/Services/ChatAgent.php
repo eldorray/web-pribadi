@@ -25,6 +25,9 @@ final class ChatAgent
     /** Statuses for a request a provider does not accept, unlike a bad key or a full quota. */
     private const REFUSED = [400, 404, 415, 422, 500, 501];
 
+    /** Pictures of pages to try with, for a provider that takes fewer or smaller requests. */
+    private const PICTURES = [ChatHistory::PAGES, 20, 8];
+
     private const ENOUGH = 'Tidak dijalankan: batas pemakaian alat untuk satu jawaban sudah tercapai. Jawab sekarang dengan yang sudah ada, dan katakan apa yang belum selesai.';
 
     /**
@@ -41,12 +44,65 @@ final class ChatAgent
     ) {}
 
     /**
-     * @param  callable(?Toolbox): list<array<string, mixed>>  $messages  builds the conversation, for a model with or without tools
+     * @param  callable(?Toolbox, int): list<array<string, mixed>>  $messages  builds the conversation, for a model with or without tools and with so many pictures at most
      * @return array{content: string, truncated: bool}
      *
      * @throws AiException when there is nothing to show at all
      */
     public function answer(callable $messages, AiModel $model, ?string $effort): array
+    {
+        $pictures = null;
+
+        foreach (self::PICTURES as $limit) {
+            if ($pictures !== null && $limit >= $pictures) {
+                continue;
+            }
+
+            $built = 0;
+            $build = function (?Toolbox $tools) use ($messages, $limit, &$built): array {
+                $talk = $messages($tools, $limit);
+                $built = self::pictures($talk);
+
+                return $talk;
+            };
+
+            try {
+                return $this->attempt($build, $model, $effort);
+            } catch (AiException $e) {
+                // Every provider has its own ceiling, and few say what it is.
+                if (! self::mayBeTooMuch($e) || $built <= self::PICTURES[array_key_last(self::PICTURES)] || ($pictures !== null && $built >= $pictures)) {
+                    throw $e;
+                }
+
+                $pictures = $built;
+                $refusal = $e;
+            }
+        }
+
+        throw $refusal;
+    }
+
+    /** @param  list<array<string, mixed>>  $talk */
+    private static function pictures(array $talk): int
+    {
+        return array_sum(array_map(
+            fn (array $message): int => is_array($message['content']) ? count(array_filter($message['content'], fn (array $part): bool => $part['type'] === 'image_url')) : 0,
+            $talk,
+        ));
+    }
+
+    private static function mayBeTooMuch(AiException $e): bool
+    {
+        return in_array($e->getCode(), [400, 413, 414, 422], true)
+            // An error inside the stream, or a gateway's 5xx, only counts when it says so.
+            || preg_match('/image|picture|too (large|many|long)|payload|context|token|exceed/i', $e->getMessage()) === 1 && ! in_array($e->getCode(), [401, 402, 403, 429], true);
+    }
+
+    /**
+     * @param  callable(?Toolbox): list<array<string, mixed>>  $messages
+     * @return array{content: string, truncated: bool}
+     */
+    private function attempt(callable $messages, AiModel $model, ?string $effort): array
     {
         $id = $model->model_id;
 
@@ -57,6 +113,7 @@ final class ChatAgent
         $talk = $messages($this->tools);
         $texts = [];
         $ran = 0;
+        $shown = [];
 
         for ($round = 0; ; $round++) {
             // The limit is per round: each is a request of its own.
@@ -65,7 +122,7 @@ final class ChatAgent
             try {
                 $turn = $round === 0
                     ? $this->first($talk, $id, $effort)
-                    : $this->next($talk, $id, $effort);
+                    : $this->next($talk, $id, $effort, $shown);
             } catch (AiException $e) {
                 if ($texts === [] && $this->tools->created() === []) {
                     throw $e;
@@ -109,6 +166,13 @@ final class ChatAgent
                 ];
             }
 
+            $pictures = $this->tools->shown();
+
+            if ($pictures !== []) {
+                $shown[] = count($talk);
+                $talk[] = ['role' => 'user', 'content' => [['type' => 'text', 'text' => 'Gambar yang kamu minta lihat:'], ...$pictures]];
+            }
+
             ($this->onStatus)('Sedang berpikir…');
         }
     }
@@ -149,6 +213,11 @@ final class ChatAgent
             }
         }
 
+        // Fewer pictures come first; the tools may be fine.
+        if (preg_match('/image|picture|too (large|many|long)|payload|context/i', $refusal->getMessage()) === 1 && self::pictures($talk) > self::PICTURES[array_key_last(self::PICTURES)]) {
+            throw $refusal;
+        }
+
         $aboutTools = preg_match('/tool|function/i', $refusal->getMessage()) === 1;
 
         if ($refusal->getCode() >= 500 && ! $aboutTools) {
@@ -165,13 +234,23 @@ final class ChatAgent
 
     /**
      * @param  list<array<string, mixed>>  $talk
+     * @param  list<int>  $shown  messages in it that hold pictures the model asked for
      * @return array<string, mixed>
      */
-    private function next(array $talk, string $id, ?string $effort): array
+    private function next(array &$talk, string $id, ?string $effort, array $shown): array
     {
         try {
             return $this->turn($talk, $id, $effort);
         } catch (AiException $e) {
+            // Not every provider takes pictures at this point of a conversation.
+            if ($shown !== [] && is_array($talk[end($shown)]['content']) && self::mayBeTooMuch($e)) {
+                foreach ($shown as $at) {
+                    $talk[$at]['content'] = 'Gambar yang kamu minta tidak bisa ditampilkan: penyedia menolaknya. Katakan kepada pengguna bahwa berkasnya perlu dilampirkan ulang supaya gambarnya terlihat.';
+                }
+
+                return $this->next($talk, $id, $effort, []);
+            }
+
             $extras = ['reasoning_content' => 1, 'reasoning' => 1, 'reasoning_details' => 1];
             $bare = array_map(fn (array $message): array => array_diff_key($message, $extras), $talk);
 
