@@ -11,9 +11,11 @@ use App\Models\ChatUser;
 use App\Services\AiClient;
 use App\Services\AiException;
 use App\Services\AttachmentExtractor;
+use App\Services\ChatAgent;
 use App\Services\ChatFiles;
 use App\Services\ChatHistory;
 use App\Services\ChatRecall;
+use App\Services\ChatTools\Toolbox;
 use App\Support\UploadLimits;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -119,14 +121,14 @@ class Page extends Component
             'uploads' => ['array', 'max:5'],
             // No size rule: what a file may weigh is the server's business, and
             // tooLargeToHandle() below says so when this server cannot cope.
-            'uploads.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf,docx'],
+            'uploads.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf,docx,xlsx,csv,txt'],
             'imageSize' => ['required', 'in:'.implode(',', array_keys(self::IMAGE_SIZES))],
         ], [
             'prompt.max' => 'Pesan terlalu panjang.',
             'uploads.max' => 'Maksimal 5 lampiran per pesan.',
             'pages.max' => 'Halaman hasil scan terlalu banyak. Maksimal '.self::MAX_PAGES.' halaman per pesan.',
             'pages.*' => 'Halaman hasil scan tidak bisa dipakai. Lampirkan lagi PDF-nya.',
-            'uploads.*.mimes' => 'Lampiran harus gambar, PDF, atau DOCX.',
+            'uploads.*.mimes' => 'Lampiran harus gambar, PDF, Word (.docx), Excel (.xlsx), CSV, atau teks.',
         ]);
 
         $prompt = trim($this->prompt);
@@ -341,6 +343,7 @@ class Page extends Component
 
         if ($new->is_error || $new->content === self::NO_ANSWER) {
             $this->addError('prompt', 'Jawaban baru gagal dibuat, jadi jawaban lama tetap dipakai.'.($new->is_error ? ' '.$new->content : ''));
+            ChatFiles::deleteForMessage($new);
             $new->delete();
 
             return;
@@ -350,6 +353,7 @@ class Page extends Component
         if ($new->is_truncated && ! $old->is_truncated) {
             $this->addError('prompt', 'Jawaban baru tidak selesai, jadi jawaban lama tetap dipakai.');
             $new->memories()->delete();
+            ChatFiles::deleteForMessage($new);
             $new->delete();
 
             return;
@@ -359,6 +363,7 @@ class Page extends Component
         $new->memories()->exists()
             ? $old->memories()->delete()
             : $old->memories()->update(['chat_message_id' => $new->getKey()]);
+        ChatFiles::deleteForMessage($old);
         $old->delete();
     }
 
@@ -721,8 +726,9 @@ class Page extends Component
         $streaming = AiClient::streamingEnabled();
 
         $held = '';
+        $status = false;
 
-        $onDelta = function (string $chunk) use ($streaming, &$held): void {
+        $onDelta = function (string $chunk) use ($streaming, &$held, &$status): void {
             if (! $streaming) {
                 return;
             }
@@ -730,43 +736,67 @@ class Page extends Component
             $shown = ChatRecall::streamable($held, $chunk);
 
             if ($shown !== '') {
+                if ($status && trim($shown) !== '') {
+                    $status = false;
+                    $this->stream('', replace: true, el: '#chat-status');
+                }
+
                 // Livewire inserts this as HTML. Model output is untrusted, and
                 // the saved message is sanitised only once it is complete.
                 $this->stream(e($shown), el: '#chat-stream');
             }
         };
 
+        $onStatus = function (string $doing) use ($streaming, &$status): void {
+            if ($streaming) {
+                $status = true;
+                // The mark keeps the line visible under text that has already arrived.
+                $this->stream('<span data-working>'.e($doing).'</span>', replace: true, el: '#chat-status');
+            }
+        };
+
+        $tools = new Toolbox($conversation, $this->replacing, fn () => $this->beat($conversation));
+
         try {
-            $result = $client->chat(
-                ChatHistory::build($chatUser, $conversation, $model, $this->replacing),
-                $model->model_id,
+            $result = (new ChatAgent($client, $tools, $onDelta, $onStatus, $this->stopSignal()))->answer(
+                fn (?Toolbox $tools): array => ChatHistory::build($chatUser, $conversation, $model, $this->replacing, $tools),
+                $model,
                 $model->supports_effort ? $this->effort : null,
-                $onDelta,
-                $this->stopSignal(),
             );
+
+            if (! $this->conversationStillExists($conversation)) {
+                $tools->discard();
+
+                return;
+            }
+
+            ['content' => $content, 'facts' => $facts] = ChatRecall::extract($result['content']);
+            $files = $tools->created();
+            $sources = $tools->sources($content);
+
+            $answer = $conversation->messages()->create([
+                'role' => 'assistant',
+                'content' => match (true) {
+                    trim($content) !== '' => $content,
+                    $files !== [] => count($files) === 1 ? 'Berkasnya sudah jadi.' : 'Berkas-berkasnya sudah jadi.',
+                    $facts !== [] => 'Baik, saya ingat.',
+                    default => self::NO_ANSWER,
+                },
+                'model' => $model->model_id,
+                'effort' => $model->supports_effort ? $this->effort : null,
+                'is_truncated' => $result['truncated'],
+            ] + ($files !== [] ? ['attachments' => $files] : []) + ($sources !== [] ? ['sources' => $sources] : []));
         } catch (AiException $e) {
+            $tools->discard();
             $this->storeError($conversation, $e->getMessage());
 
             return;
+        } catch (Throwable $e) {
+            // Nothing will ever point to these files.
+            $tools->discard();
+
+            throw $e;
         }
-
-        ['content' => $content, 'facts' => $facts] = ChatRecall::extract($result['content']);
-
-        if (! $this->conversationStillExists($conversation)) {
-            return;
-        }
-
-        $answer = $conversation->messages()->create([
-            'role' => 'assistant',
-            'content' => match (true) {
-                trim($content) !== '' => $content,
-                $facts !== [] => 'Baik, saya ingat.',
-                default => self::NO_ANSWER,
-            },
-            'model' => $model->model_id,
-            'effort' => $model->supports_effort ? $this->effort : null,
-            'is_truncated' => $result['truncated'],
-        ]);
 
         (new ChatRecall)->remember($chatUser, $answer, $facts);
 

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Services\ChatTools\Sheets;
+use App\Services\ChatTools\Toolbox;
 use App\Support\UploadLimits;
 use Smalot\PdfParser\Config;
 use Smalot\PdfParser\Parser;
@@ -42,6 +44,8 @@ final class AttachmentExtractor
                     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
                     'application/msword',
                 ], true) => self::fromDocx($absolutePath),
+                $mime === Toolbox::XLSX || strtolower(pathinfo($absolutePath, PATHINFO_EXTENSION)) === 'csv' => Sheets::text($absolutePath, self::MAX_CHARS),
+                str_starts_with($mime, 'text/') => self::fromText($absolutePath),
                 default => null,
             };
         } catch (Throwable) {
@@ -108,6 +112,14 @@ final class AttachmentExtractor
         $config->setRetainImageContent(false);
 
         return new Parser([], $config);
+    }
+
+    private static function fromText(string $path): ?string
+    {
+        $text = (string) file_get_contents($path);
+
+        // Notepad and older Excel save in the Windows alphabet.
+        return mb_check_encoding($text, 'UTF-8') ? $text : (string) mb_convert_encoding($text, 'UTF-8', 'Windows-1252');
     }
 
     private static function fromDocx(string $path): ?string

@@ -1,3 +1,4 @@
+@use('Illuminate\Support\Number')
 @php
     $isUser = $message->role === 'user';
     // How many messages come after this one.
@@ -118,6 +119,42 @@
                 <div class="chat-markdown">
                     {!! $message->html() !!}
                 </div>
+
+                @foreach ((array) $message->attachments as $index => $file)
+                    @php
+                        $fileUrl = ['message' => $message->id, 'index' => $index];
+                        $fileType = strtolower(pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION));
+                    @endphp
+                    <div class="chat-made" wire:key="file-{{ $message->id }}-{{ $index }}">
+                        <span class="chat-made__type chat-made__type--{{ $fileType }}" aria-hidden="true">{{ $fileType }}</span>
+                        <span class="chat-made__text">
+                            <strong>{{ $file['name'] ?? 'berkas' }}</strong>
+                            <small>{{ ['pdf' => 'PDF', 'docx' => 'Word', 'xlsx' => 'Excel', 'csv' => 'CSV'][$fileType] ?? 'Berkas' }} · {{ Number::fileSize((int) ($file['size'] ?? 0)) }}</small>
+                        </span>
+                        @if ($fileType === 'pdf')
+                            <a href="{{ route('chat.file', $fileUrl) }}" target="_blank" rel="noopener" class="chat-made__open"
+                                aria-label="Buka {{ $file['name'] ?? 'berkas' }}">Buka</a>
+                        @endif
+                        <a href="{{ route('chat.file', $fileUrl + ['download' => 1]) }}" class="chat-made__download"
+                            aria-label="Unduh {{ $file['name'] ?? 'berkas' }}">
+                            <x-icon name="download" :size="15" /> Unduh
+                        </a>
+                    </div>
+                @endforeach
+
+                @if ((array) $message->sources !== [])
+                    <details class="chat-sources">
+                        <summary>{{ count($message->sources) }} sumber web</summary>
+                        <ol>
+                            @foreach ($message->sources as $source)
+                                <li>
+                                    <a href="{{ $source['url'] }}" target="_blank" rel="noopener noreferrer nofollow">{{ $source['title'] }}</a>
+                                    <small>{{ parse_url($source['url'], PHP_URL_HOST) }}</small>
+                                </li>
+                            @endforeach
+                        </ol>
+                    </details>
+                @endif
 
                 @foreach ($message->memories as $memory)
                     <p class="chat-save-rubric" wire:key="memory-{{ $memory->id }}">

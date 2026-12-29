@@ -169,7 +169,7 @@
                                 <span>Tulis pengumuman</span><small>Rapi dan profesional</small>
                             </button>
                             <button type="button" data-spotlight wire:click='useStarter("Ringkas dokumen ini dan ambil poin pentingnya")'>
-                                <span>Ringkas dokumen</span><small>Lampirkan PDF atau DOCX</small>
+                                <span>Ringkas dokumen</span><small>Lampirkan PDF, Word, atau Excel</small>
                             </button>
                             <button type="button" data-spotlight
                                 wire:click='useStarter("Buat flyer PPDB sekolah yang modern", "image")'>
@@ -197,7 +197,8 @@
 
             <div class="chat-thinking" role="status" wire:loading.flex.delay.short wire:target="send,retry,editMessage,regenerate">
                 <span class="chat-thinking__dots" aria-hidden="true"><span></span><span></span><span></span></span>
-                <span>{{ $imageMode ? 'Sedang membuat gambar…' : 'Sedang berpikir…' }}</span>
+                {{-- Livewire streams here what the model is doing. --}}
+                <span id="chat-status">{{ $imageMode ? 'Sedang membuat gambar…' : 'Sedang berpikir…' }}</span>
             </div>
 
             {{-- The request that is writing this answer lost its page (a dropped
@@ -281,7 +282,7 @@
                                      file by file with its own progress and error text. --}}
                                 <input type="file" multiple class="sr-only" data-chat-file
                                     data-upload-limit="{{ $uploadLimit }}" data-max-pages="{{ $maxPages }}"
-                                    accept="{{ $supportsVision ? '.jpg,.jpeg,.png,.webp,.pdf,.docx' : '.pdf,.docx' }}" />
+                                    accept="{{ $supportsVision ? '.jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.csv,.txt' : '.pdf,.docx,.xlsx,.csv,.txt' }}" />
                             </label>
                         @endif
 

@@ -355,7 +355,21 @@ class ChatPageTest extends TestCase
         $system = $this->chatBodies()[0]['messages'][0]['content'];
 
         $this->assertStringContainsString('Hari ini Jumat, 1 Januari 2027.', $system);
-        $this->assertStringContainsString('tidak bisa membuka internet', $system);
+        $this->assertStringContainsString('Kamu tidak bisa mencari di internet, tapi bisa membuka tautan', $system);
+    }
+
+    #[Test]
+    public function a_model_without_tools_is_told_it_has_none(): void
+    {
+        AiModel::where('model_id', 'chat-basic')->update(['supports_tools' => false]);
+        $this->fakeChat();
+
+        $this->chatPage()->set('prompt', 'Halo')->call('send');
+
+        $body = $this->chatBodies()[0];
+
+        $this->assertArrayNotHasKey('tools', $body);
+        $this->assertStringContainsString('tidak bisa membuka internet', $body['messages'][0]['content']);
     }
 
     // ── Scanned PDFs ────────────────────────────────────────────────────────
@@ -985,7 +999,7 @@ class ChatPageTest extends TestCase
 
         $this->assertNotEmpty($input);
         $this->assertStringNotContainsString('disabled', $input[0]);
-        $this->assertStringContainsString('accept=".pdf,.docx"', $input[0]);
+        $this->assertStringContainsString('accept=".pdf,.docx,.xlsx,.csv,.txt"', $input[0]);
     }
 
     #[Test]
@@ -995,7 +1009,7 @@ class ChatPageTest extends TestCase
 
         preg_match('/<input[^>]*type="file"[^>]*>/s', $html, $input);
 
-        $this->assertStringContainsString('accept=".jpg,.jpeg,.png,.webp,.pdf,.docx"', $input[0]);
+        $this->assertStringContainsString('accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.csv,.txt"', $input[0]);
     }
 
     #[Test]

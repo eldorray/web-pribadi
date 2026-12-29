@@ -23,6 +23,7 @@ class ChatMessage extends Model
         'image_fell_back',
         'image_edit',
         'attachments',
+        'sources',
         'is_error',
         'is_truncated',
     ];
@@ -31,6 +32,7 @@ class ChatMessage extends Model
     {
         return [
             'attachments' => 'array',
+            'sources' => 'array',
             'image_fell_back' => 'boolean',
             'is_error' => 'boolean',
             'is_truncated' => 'boolean',
@@ -52,13 +54,21 @@ class ChatMessage extends Model
     /**
      * Markdown → HTML for assistant replies. Raw HTML in the model output is
      * stripped and unsafe links are dropped, so a provider cannot inject markup
-     * into the page.
+     * into the page. Pictures go as well: loading one from an address in the
+     * answer would tell that server whatever the address spells out, and an
+     * answer can be talked into writing one by a web page it read.
      */
     public function html(): string
     {
-        return Str::markdown((string) $this->content, [
+        $html = Str::markdown((string) $this->content, [
             'html_input' => 'strip',
             'allow_unsafe_links' => false,
         ]);
+
+        return (string) preg_replace_callback(
+            '/<img\b[^>]*>/i',
+            fn (array $tag): string => preg_match('/\balt="([^"]*)"/i', $tag[0], $alt) === 1 ? $alt[1] : '',
+            $html,
+        );
     }
 }

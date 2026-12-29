@@ -178,7 +178,65 @@ class AiClient
             return ['content' => $this->messageContent($json), 'truncated' => false];
         }
 
-        return $this->streamChat($payload, $onDelta, $shouldStop);
+        return array_intersect_key($this->streamChat($payload, $onDelta, $shouldStop), ['content' => 1, 'truncated' => 1]);
+    }
+
+    /**
+     * One round of an answer that may use tools. When the model asks for some,
+     * `calls` lists them, and `message` is what the next request has to repeat
+     * before the results.
+     *
+     * @param  list<array<string, mixed>>  $messages
+     * @param  list<array<string, mixed>>  $tools  OpenAI-shaped definitions
+     * @param  callable(string): void  $onDelta
+     * @param  callable(): bool|null  $shouldStop
+     * @param  callable(string): void|null  $onTool  given a tool's name as soon as the model starts writing its call
+     * @return array{content: string, truncated: bool, calls: list<array{id: string, name: string, arguments: string}>, message: array<string, mixed>}
+     */
+    public function turn(
+        array $messages,
+        string $model,
+        ?string $effort,
+        array $tools,
+        callable $onDelta,
+        ?callable $shouldStop = null,
+        ?callable $onTool = null,
+    ): array {
+        $payload = ['model' => $model, 'messages' => $messages, 'stream' => true];
+
+        if ($tools !== []) {
+            $payload['tools'] = $tools;
+        }
+
+        if ($effort !== null && $effort !== '') {
+            $payload['reasoning_effort'] = $effort;
+        }
+
+        $result = $this->streamChat($payload, $onDelta, $shouldStop, $onTool);
+
+        // A call that was cut off is not one to act on.
+        $raw = $result['truncated'] ? [] : $result['tool_calls'];
+        $calls = [];
+
+        foreach ($raw as $index => $call) {
+            $arguments = $call['function']['arguments'];
+            $calls[] = ['id' => $call['id'], 'name' => $call['function']['name'], 'arguments' => $arguments];
+
+            unset($raw[$index]['given_id']);
+
+            // Providers parse this again, and refuse the request when they cannot.
+            $raw[$index]['function']['arguments'] = is_array(json_decode($arguments, true)) ? $arguments : '{}';
+        }
+
+        return [
+            'content' => $result['content'],
+            'truncated' => $result['truncated'],
+            'calls' => $calls,
+            'message' => ['role' => 'assistant', 'content' => $result['content'] !== '' ? $result['content'] : null]
+                + ($raw !== [] ? ['tool_calls' => $raw] : [])
+                // Some models lose their train of thought, or fail, without it.
+                + $result['reasoning'],
+        ];
     }
 
     /**
@@ -433,9 +491,10 @@ class AiClient
      * @param  array<string, mixed>  $payload
      * @param  callable(string): void  $onDelta
      * @param  callable(): bool|null  $shouldStop
-     * @return array{content: string, truncated: bool}
+     * @param  callable(string): void|null  $onTool
+     * @return array{content: string, truncated: bool, tool_calls: list<array<string, mixed>>, reasoning: array<string, mixed>}
      */
-    private function streamChat(array $payload, callable $onDelta, ?callable $shouldStop): array
+    private function streamChat(array $payload, callable $onDelta, ?callable $shouldStop, ?callable $onTool = null): array
     {
         $response = $this->send(fn () => $this->request()
             // A short read wait, so a silent provider cannot hold the loop
@@ -452,6 +511,8 @@ class AiClient
         $truncated = false;
         $sawEvent = false;
         $unframed = '';
+        $toolCalls = [];
+        $reasoning = [];
 
         try {
             foreach ($this->lines($body) as $line) {
@@ -478,7 +539,14 @@ class AiClient
                             break;
                         }
 
-                        $delta = $json['choices'][0]['delta']['content'] ?? null;
+                        $fragment = $json['choices'][0]['delta'] ?? null;
+
+                        if (is_array($fragment)) {
+                            $this->collectCalls($toolCalls, $fragment, $onTool);
+                            $this->collectReasoning($reasoning, $fragment);
+                        }
+
+                        $delta = $fragment['content'] ?? null;
 
                         if (is_string($delta) && $delta !== '') {
                             $content .= $delta;
@@ -506,7 +574,7 @@ class AiClient
                 throw new AiException(self::UNREACHABLE);
             }
 
-            return ['content' => $content, 'truncated' => true];
+            return ['content' => $content, 'truncated' => true, 'tool_calls' => [], 'reasoning' => []];
         } finally {
             $this->hangUp($body);
         }
@@ -530,9 +598,96 @@ class AiClient
             if ($content !== '') {
                 $onDelta($content);
             }
+
+            if (is_array($message = $json['choices'][0]['message'] ?? null)) {
+                $this->collectCalls($toolCalls, $message, $onTool);
+                $this->collectReasoning($reasoning, $message);
+            }
         }
 
-        return ['content' => $content, 'truncated' => $truncated];
+        return [
+            'content' => $content,
+            'truncated' => $truncated,
+            // A call without a name cannot be answered.
+            'tool_calls' => array_values(array_filter($toolCalls, fn (array $call): bool => $call['function']['name'] !== '')),
+            'reasoning' => $reasoning,
+        ];
+    }
+
+    /**
+     * Put tool calls together from their fragments. By the book each fragment
+     * has an index and only the first has an id; gateways also leave the index
+     * out, or number every call 0.
+     *
+     * @param  array<int, array<string, mixed>>  $calls
+     * @param  array<string, mixed>  $delta
+     * @param  callable(string): void|null  $onTool
+     */
+    private function collectCalls(array &$calls, array $delta, ?callable $onTool): void
+    {
+        foreach (is_array($delta['tool_calls'] ?? null) ? $delta['tool_calls'] : [] as $part) {
+            if (! is_array($part)) {
+                continue;
+            }
+
+            $id = is_string($part['id'] ?? null) ? $part['id'] : '';
+            $function = is_array($part['function'] ?? null) ? $part['function'] : [];
+            $name = is_string($function['name'] ?? null) ? $function['name'] : '';
+            $last = array_key_last($calls);
+
+            $slot = is_int($part['index'] ?? null)
+                ? $part['index']
+                : ($last === null
+                    || ($id !== '' && $id !== $calls[$last]['id'])
+                    || ($id === '' && $name !== '' && is_array(json_decode($calls[$last]['function']['arguments'], true)))
+                        ? ($last ?? -1) + 1 : $last);
+
+            if (isset($calls[$slot]) && $id !== '' && ($calls[$slot]['given_id'] ?? '') !== '' && $id !== $calls[$slot]['given_id']) {
+                $same = array_filter($calls, fn (array $call): bool => ($call['given_id'] ?? '') === $id);
+                $slot = array_key_first($same) ?? $last + 1;
+            }
+
+            $calls[$slot] ??= ['id' => '', 'type' => 'function', 'function' => ['name' => '', 'arguments' => '']];
+            $call = &$calls[$slot];
+
+            // Whatever else is attached is the provider's own and goes back with the call.
+            $call += array_diff_key($part, ['index' => 1, 'id' => 1, 'type' => 1, 'function' => 1]);
+
+            if ($id !== '') {
+                $call['id'] = $call['given_id'] = $id;
+            } elseif ($call['id'] === '') {
+                $call['id'] = 'call_'.Str::random(20);
+            }
+
+            if ($name !== '' && $call['function']['name'] === '') {
+                $call['function']['name'] = $name;
+
+                if ($onTool !== null) {
+                    $onTool($name);
+                }
+            }
+
+            $arguments = $function['arguments'] ?? '';
+            $call['function']['arguments'] .= is_string($arguments) ? $arguments : (string) json_encode($arguments);
+            unset($call);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $reasoning
+     * @param  array<string, mixed>  $delta
+     */
+    private function collectReasoning(array &$reasoning, array $delta): void
+    {
+        foreach (['reasoning_content', 'reasoning'] as $key) {
+            if (is_string($delta[$key] ?? null) && $delta[$key] !== '') {
+                $reasoning[$key] = ($reasoning[$key] ?? '').$delta[$key];
+            }
+        }
+
+        if (is_array($delta['reasoning_details'] ?? null)) {
+            $reasoning['reasoning_details'] = array_merge($reasoning['reasoning_details'] ?? [], array_values($delta['reasoning_details']));
+        }
     }
 
     /**

@@ -8,6 +8,7 @@ use App\Models\AiModel;
 use App\Models\ChatConversation;
 use App\Models\ChatMessage;
 use App\Models\ChatUser;
+use App\Services\ChatTools\Toolbox;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -39,9 +40,10 @@ final class ChatHistory
 
     /**
      * @param  int|null  $before  leave out this message and everything after it
+     * @param  Toolbox|null  $tools  what the model can use while answering, if anything
      * @return list<array<string, mixed>>
      */
-    public static function build(ChatUser $user, ChatConversation $conversation, AiModel $model, ?int $before = null): array
+    public static function build(ChatUser $user, ChatConversation $conversation, AiModel $model, ?int $before = null, ?Toolbox $tools = null): array
     {
         $messages = $conversation->messages()->get()
             ->filter(fn (ChatMessage $m): bool => ! $m->is_error
@@ -88,7 +90,7 @@ final class ChatHistory
         // Added last, so the instructions and memories are never what gets dropped.
         array_unshift($out, [
             'role' => 'system',
-            'content' => (new ChatRecall)->systemPrompt($user, $conversation, $dropped),
+            'content' => (new ChatRecall)->systemPrompt($user, $conversation, $dropped, $tools),
         ]);
 
         return $out;

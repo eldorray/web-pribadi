@@ -16,6 +16,7 @@ class AiModel extends Model
         'is_default',
         'supports_effort',
         'supports_vision',
+        'supports_tools',
         'is_image',
         'is_transcribe',
     ];
@@ -27,6 +28,7 @@ class AiModel extends Model
             'is_default' => 'boolean',
             'supports_effort' => 'boolean',
             'supports_vision' => 'boolean',
+            'supports_tools' => 'boolean',
             'is_image' => 'boolean',
             'is_transcribe' => 'boolean',
         ];

@@ -9,7 +9,9 @@ use App\Models\ChatUser;
 use App\Models\SiteSetting;
 use App\Services\AiClient;
 use App\Services\AiException;
+use App\Services\ChatAgent;
 use App\Services\ChatFiles;
+use App\Services\ChatTools\WebSearch;
 use App\Services\GradingFiles;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -26,6 +28,9 @@ class Index extends Component
     public string $baseUrl = '';
 
     public string $apiKey = '';
+
+    /** Write-only, like the key above. */
+    public string $searchKey = '';
 
     public string $imageMode = 'images';
 
@@ -62,6 +67,7 @@ class Index extends Component
         $this->validate([
             'baseUrl' => ['required', 'url', 'max:255'],
             'apiKey' => ['nullable', 'string', 'max:255'],
+            'searchKey' => ['nullable', 'string', 'max:255'],
             'imageMode' => ['required', 'in:images,chat'],
             'streaming' => ['boolean'],
             'summaryModel' => ['nullable', Rule::in(AiModel::chat()->pluck('model_id')->all())],
@@ -83,8 +89,19 @@ class Index extends Component
             $this->apiKey = '';
         }
 
+        if (trim($this->searchKey) !== '') {
+            WebSearch::setApiKey(trim($this->searchKey));
+            $this->searchKey = '';
+        }
+
         $this->connectionMessage = 'Koneksi tersimpan.';
         $this->connectionFailed = false;
+    }
+
+    public function removeSearchKey(): void
+    {
+        WebSearch::setApiKey(null);
+        $this->searchKey = '';
     }
 
     public function testConnection(): void
@@ -162,7 +179,7 @@ class Index extends Component
 
     public function updateModel(int $id, string $field, bool|string $value): void
     {
-        if (! in_array($field, ['label', 'is_enabled', 'is_default', 'supports_effort', 'supports_vision', 'is_image', 'is_transcribe'], true)) {
+        if (! in_array($field, ['label', 'is_enabled', 'is_default', 'supports_effort', 'supports_vision', 'supports_tools', 'is_image', 'is_transcribe'], true)) {
             return;
         }
 
@@ -188,6 +205,11 @@ class Index extends Component
         }
 
         $model->update($changes);
+
+        // Ticked again by hand: forget that a provider once refused it.
+        if ($field === 'supports_tools') {
+            ChatAgent::forgetRefusal($model->model_id);
+        }
 
         // Exactly one default per kind keeps the chat page predictable.
         if ($field === 'is_default' && (bool) $value) {
@@ -264,6 +286,7 @@ class Index extends Component
             'chatUsers' => ChatUser::orderBy('name')->get(),
             'summaryModels' => AiModel::chat()->orderBy('label')->get(),
             'hasApiKey' => AiClient::hasApiKey(),
+            'hasSearchKey' => WebSearch::enabled(),
         ])->layout('layouts.admin', ['pageTitle' => 'Chat AI']);
     }
 }

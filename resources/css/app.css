@@ -2755,6 +2755,85 @@ html:not([data-motion-paused="true"]) .chat-body [data-spotlight].is-lit::after 
 
 a.chat-file:hover { background: var(--chat-soft); }
 
+/* A file the assistant made. */
+.chat-made {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: 520px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: var(--chat-surface);
+    box-shadow: inset 0 0 0 1px var(--chat-line);
+}
+
+.chat-made__type {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: #475569;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.chat-made__type--pdf { background: #b42318; }
+.chat-made__type--docx { background: #1d4ed8; }
+.chat-made__type--xlsx,
+.chat-made__type--csv { background: #15713a; }
+
+.chat-made__text { flex: 1; min-width: 0; }
+
+.chat-made__text strong,
+.chat-made__text small { display: block; }
+
+.chat-made__text strong {
+    color: var(--chat-text);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.chat-made__text small { color: var(--chat-muted); font-size: 12px; }
+
+.chat-made__open,
+.chat-made__download {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
+    color: var(--chat-text);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.chat-made__download { box-shadow: inset 0 0 0 1px var(--chat-line); }
+
+.chat-made__open:hover,
+.chat-made__download:hover { background: var(--chat-soft); }
+
+@media (max-width: 480px) {
+    .chat-made { flex-wrap: wrap; }
+    .chat-made__text { flex-basis: calc(100% - 52px); }
+    .chat-made__open,
+    .chat-made__download { flex: 1; justify-content: center; min-height: 44px; box-shadow: inset 0 0 0 1px var(--chat-line); }
+}
+
+.chat-sources { margin-top: 12px; color: var(--chat-muted); font-size: 13px; }
+.chat-sources summary { width: fit-content; padding: 4px 0; font-weight: 600; cursor: pointer; }
+.chat-sources ol { margin: 4px 0 0; padding-left: 20px; list-style: decimal; }
+.chat-sources li { padding: 3px 0; overflow-wrap: anywhere; }
+.chat-sources a { color: var(--chat-text); text-decoration: underline; text-underline-offset: 2px; }
+
 .chat-answer {
     width: 100%;
     min-width: 0;
@@ -3246,8 +3325,9 @@ p.chat-save-rubric .chat-grading__link::after,
 .chat-thinking--resumed { display: flex; }
 .chat-main:has(.chat-composer.is-busy) .chat-thinking--resumed { display: none; }
 
-/* As soon as fragments arrive, the thinking hint is noise. */
-.chat-scroll:has(#chat-stream:not(:empty)) .chat-thinking { display: none !important; }
+/* As soon as fragments arrive, the thinking hint is noise, unless it says what
+   the model is doing between two pieces of text. */
+.chat-scroll:has(#chat-stream:not(:empty)):not(:has(#chat-status [data-working])) .chat-thinking { display: none !important; }
 
 /* Composer ------------------------------------------------------------ */
 

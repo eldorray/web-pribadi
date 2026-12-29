@@ -44,6 +44,28 @@
                 @enderror
             </div>
 
+            <div>
+                <label for="search-key" class="block text-xs font-semibold uppercase tracking-widest mb-2"
+                    style="color: var(--color-ink-4);">API key pencarian web</label>
+                <input wire:model="searchKey" id="search-key" type="password" autocomplete="new-password"
+                    placeholder="{{ $hasSearchKey ? '•••••••• (kosongkan untuk mempertahankan)' : 'tvly-...' }}"
+                    class="w-full px-4 py-2.5 rounded-lg border text-sm font-mono"
+                    style="border-color: var(--color-line); background: var(--color-card-soft);" />
+                <p class="text-xs mt-1.5" style="color: var(--color-ink-5);">
+                    @if ($hasSearchKey)
+                        Pencarian web aktif.
+                        <button type="button" wire:click="removeSearchKey" wire:confirm="Hapus API key pencarian web? Chat tidak bisa mencari di internet lagi."
+                            class="font-semibold hover:underline" style="color: var(--color-error);">Hapus key</button>
+                    @else
+                        Opsional. Dengan key dari <a href="https://app.tavily.com" target="_blank" rel="noopener noreferrer"
+                            class="underline">Tavily</a>, chat bisa mencari informasi terbaru di internet. Disimpan terenkripsi.
+                    @endif
+                </p>
+                @error('searchKey')
+                    <span class="text-xs mt-1 block" style="color: var(--color-error);">{{ $message }}</span>
+                @enderror
+            </div>
+
             <div class="grid gap-5 sm:grid-cols-2">
                 <div>
                     <label class="block text-xs font-semibold uppercase tracking-widest mb-2"
@@ -117,6 +139,8 @@
                     <strong>Aktif</strong> yang bisa dipakai. Satu model hanya untuk satu jenis, sesuai tabelnya.</p>
                 <p class="text-xs mt-2 leading-relaxed" style="color: var(--color-ink-5);">
                     <strong>Baca gambar</strong> = model chat bisa menerima lampiran gambar.
+                    <strong>Alat</strong> = model chat bisa menghitung, membuka web, serta membuat dan mengubah berkas. Hapus centangnya
+                    kalau model sering gagal menjawab; model yang ditolak penyedianya otomatis menjawab tanpa alat.
                     <strong>Buat gambar</strong> memindahkan model ke tabel Model gambar, untuk mode "Gambar".
                     <strong>Transkripsi</strong> memindahkan model ke tabel Model transkripsi, yaitu model pengubah suara menjadi teks
                     untuk Penilaian video. Model di kedua tabel itu tidak muncul di pilihan chat.
@@ -164,7 +188,7 @@
                     <table class="w-full min-w-[640px]">
                         <thead>
                             <tr class="border-b" style="border-color: var(--color-line);">
-                                @foreach (['Model', 'Label', 'Aktif', 'Transkripsi', 'Default', 'Effort', 'Baca gambar', 'Buat gambar', ''] as $head)
+                                @foreach (['Model', 'Label', 'Aktif', 'Transkripsi', 'Default', 'Effort', 'Baca gambar', 'Alat', 'Buat gambar', ''] as $head)
                                     <th class="text-left px-3 py-2 text-[11px] uppercase tracking-widest font-semibold"
                                         style="color: var(--color-ink-5);">{{ $head }}</th>
                                 @endforeach
@@ -182,7 +206,7 @@
                                             class="w-40 px-2 py-1 rounded-md border text-xs"
                                             style="border-color: var(--color-line); background: var(--color-card-soft);" />
                                     </td>
-                                    @foreach (['is_enabled', 'is_transcribe', 'is_default', 'supports_effort', 'supports_vision', 'is_image'] as $flag)
+                                    @foreach (['is_enabled', 'is_transcribe', 'is_default', 'supports_effort', 'supports_vision', 'supports_tools', 'is_image'] as $flag)
                                         <td class="px-3 py-2.5">
                                             <input type="checkbox" @checked($model->{$flag})
                                                 wire:click="updateModel({{ $model->id }}, '{{ $flag }}', {{ $model->{$flag} ? 'false' : 'true' }})"

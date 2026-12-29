@@ -9,6 +9,7 @@ use App\Models\ChatConversation;
 use App\Models\ChatMessage;
 use App\Models\ChatUser;
 use App\Models\SiteSetting;
+use App\Services\ChatTools\Toolbox;
 use Illuminate\Support\Str;
 
 /**
@@ -46,7 +47,10 @@ class ChatRecall
         - Kalau pengguna keliru, sampaikan dengan sopan beserta alasannya.
         - Hitung bertahap dan periksa lagi hasilnya sebelum menjawab.
         - Tulis rumus dengan teks biasa, bukan LaTeX, karena halaman ini tidak menampilkannya.
+        TXT;
 
+    /** For a model without tools; the others are told what they can do by the toolbox. */
+    private const LIMITS = <<<'TXT'
         Batas kemampuanmu di sini:
         - Kamu tidak bisa membuka internet atau tautan. Untuk hal yang bisa berubah, seperti berita, harga, jadwal, atau aturan terbaru, katakan bahwa pengetahuanmu mungkin sudah lama.
         - Kamu tidak bisa membuat atau mengubah berkas untuk diunduh. Tulis isinya di jawaban supaya bisa disalin. Gambar dibuat lewat tombol "Buat gambar" di bawah.
@@ -56,12 +60,12 @@ class ChatRecall
     public function __construct(private readonly AiClient $client = new AiClient) {}
 
     /** @param  int  $dropped  how many of the oldest messages did not fit in this request */
-    public function systemPrompt(ChatUser $user, ChatConversation $conversation, int $dropped = 0): string
+    public function systemPrompt(ChatUser $user, ChatConversation $conversation, int $dropped = 0, ?Toolbox $tools = null): string
     {
         // The day, not the time: a prompt that changes every minute cannot be cached.
         $today = now((string) config('app.local_timezone'))->locale('id')->isoFormat('dddd, D MMMM YYYY');
 
-        $parts = ["Kamu asisten AI pribadi untuk {$user->name}. Hari ini {$today}.", self::GUIDANCE];
+        $parts = ["Kamu asisten AI pribadi untuk {$user->name}. Hari ini {$today}.", self::GUIDANCE, $tools?->guidance() ?? self::LIMITS];
 
         $instructions = trim((string) $user->instructions);
 

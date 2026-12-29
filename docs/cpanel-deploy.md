@@ -155,8 +155,10 @@ Segera ganti password admin setelah deploy.
 Halaman chat pribadi ini butuh tiga hal di hosting:
 
 1. **Dependency baru.** `composer install --no-dev --optimize-autoloader` akan memasang
-   `smalot/pdfparser` (PHP murni, tanpa ekstensi tambahan). Jika `vendor` di-upload manual,
-   pastikan folder `vendor/smalot/pdfparser` ikut.
+   `smalot/pdfparser`, `mpdf/mpdf`, `phpoffice/phpword`, dan `phpoffice/phpspreadsheet`. Ekstensi
+   PHP yang harus aktif: `gd`, `zip`, `dom`, `xml`, `xmlreader`, `xmlwriter`, `simplexml`, `iconv`,
+   dan `mbstring`. Jika `vendor` di-upload manual, upload seluruh foldernya; mPDF sendiri hampir
+   100 MB karena membawa huruf untuk banyak bahasa, termasuk Arab.
 2. **`storage/app/private` harus bisa ditulis.** Lampiran dan gambar hasil generate disimpan
    di sana lewat disk `local` — bukan di `public`. Tidak perlu `storage:link` untuk chat.
    Set folder ke `775` bila upload lampiran gagal.
@@ -168,6 +170,28 @@ Setelah deploy, isi di `/admin/chat-ai`: base URL (`…/v1`), API key, klik **Te
 lalu **Ambil model** dan aktifkan model yang dipakai. Tambahkan pengguna chat beserta PIN
 6 angka. Halaman `/chat` sengaja tidak ditautkan dari navigasi portfolio dan memakai
 `noindex`.
+
+### Alat: berkas, pencarian web, hitungan
+
+Setelah upload, jalankan `php artisan migrate --force`.
+
+Model chat bisa memakai alat: membuat Word, Excel, dan PDF; mengubah berkas yang dilampirkan;
+membuka tautan; mencari di internet; dan menghitung. Hasilnya muncul sebagai berkas di bawah
+jawaban. Berkas asli tidak pernah ditimpa.
+
+- **Penyedia harus mendukung *tool calling*** di `/chat/completions`. Kalau penyedia menolaknya, chat
+  tetap menjawab tanpa alat dan mencoba lagi sehari kemudian. Kolom **Alat** di `/admin/chat-ai`
+  mematikannya per model, dan mencentangnya lagi langsung mencoba ulang.
+- **Pencarian web** butuh API key dari Tavily, diisi di `/admin/chat-ai` dan disimpan terenkripsi.
+  Tanpa key, semua alat lain tetap jalan.
+- **Mengubah PDF** mengganti teks di dalam berkasnya, jadi huruf, tabel, dan gambar tetap. Teks
+  pengganti harus kira-kira sepanjang teks lama, karena PDF tidak menata ulang paragraf. PDF hasil
+  scan dan PDF yang dikunci tidak bisa diubah teksnya.
+- `storage/framework/cache` harus bisa ditulis; mPDF dan PhpWord memakainya sebagai folder kerja.
+- Tabel atau dokumen yang terlalu besar untuk `memory_limit` ditolak dengan pesan. Dengan 128 MB,
+  Excel 8.000 baris × 8 kolom masih bisa diubah.
+- Setiap pemakaian alat adalah satu permintaan tambahan ke penyedia, jadi token yang terpakai lebih
+  banyak daripada jawaban biasa.
 
 ### Ukuran lampiran
 
