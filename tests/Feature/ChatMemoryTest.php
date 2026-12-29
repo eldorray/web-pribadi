@@ -15,7 +15,6 @@ use App\Models\ChatUser;
 use App\Models\SiteSetting;
 use App\Services\AiClient;
 use App\Services\ChatRecall;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Hash;
@@ -285,7 +284,7 @@ class ChatMemoryTest extends TestCase
         $this->page()->call('forgetMemory', $mine->id);
 
         $this->assertNull($mine->fresh());
-        $this->assertThrows(fn () => $this->page()->call('forgetMemory', $foreign->id), ModelNotFoundException::class);
+        $this->page()->call('forgetMemory', $foreign->id)->assertNotFound();
     }
 
     #[Test]
@@ -575,8 +574,8 @@ class ChatMemoryTest extends TestCase
     {
         $foreign = $this->other->memories()->create(['content' => 'Punya Rina']);
 
-        $this->assertThrows(fn () => $this->memoryPage()->call('deleteMemory', $foreign->id), ModelNotFoundException::class);
-        $this->assertThrows(fn () => $this->memoryPage()->call('updateMemory', $foreign->id, 'x'), ModelNotFoundException::class);
+        $this->memoryPage()->call('deleteMemory', $foreign->id)->assertNotFound();
+        $this->memoryPage()->call('updateMemory', $foreign->id, 'x')->assertNotFound();
         $this->memoryPage()->assertDontSee('Punya Rina');
     }
 
@@ -607,7 +606,7 @@ class ChatMemoryTest extends TestCase
     {
         $foreign = $this->talked(['summary' => 'Punya Rina'], $this->other);
 
-        $this->assertThrows(fn () => $this->memoryPage()->call('forgetSummary', $foreign->id), ModelNotFoundException::class);
+        $this->memoryPage()->call('forgetSummary', $foreign->id)->assertNotFound();
         $this->memoryPage()->assertDontSee('Punya Rina');
     }
 

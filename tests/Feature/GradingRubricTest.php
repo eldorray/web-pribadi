@@ -14,7 +14,6 @@ use App\Models\GradingItem;
 use App\Models\GradingRubric;
 use App\Models\SiteSetting;
 use App\Services\AiClient;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
@@ -291,9 +290,9 @@ class GradingRubricTest extends TestCase
         $rubric = $this->rubric($this->other);
         $batch = $this->batch($this->other);
 
-        $this->assertThrows(fn () => $this->page()->call('editRubric', $rubric->id), ModelNotFoundException::class);
-        $this->assertThrows(fn () => $this->page()->call('deleteRubric', $rubric->id), ModelNotFoundException::class);
-        $this->assertThrows(fn () => $this->page()->call('deleteBatch', $batch->id), ModelNotFoundException::class);
+        $this->page()->call('editRubric', $rubric->id)->assertNotFound();
+        $this->page()->call('deleteRubric', $rubric->id)->assertNotFound();
+        $this->page()->call('deleteBatch', $batch->id)->assertNotFound();
 
         $this->page()->assertDontSee('Rubrik Esai')->assertDontSee('Tugas 1');
         $this->assertNotNull($rubric->fresh());
@@ -305,11 +304,12 @@ class GradingRubricTest extends TestCase
     {
         $rubric = $this->rubric($this->other);
 
-        $this->assertThrows(fn () => $this->page()
+        $this->page()
             ->set('batchName', 'Tugas')
             ->set('batchRubricId', $rubric->id)
             ->set('batchModel', 'chat-basic')
-            ->call('createBatch'), ModelNotFoundException::class);
+            ->call('createBatch')
+            ->assertNotFound();
 
         $this->assertSame(0, GradingBatch::count());
     }
@@ -603,8 +603,8 @@ class GradingRubricTest extends TestCase
         $foreignRubric = $this->rubric($this->other);
         $mine = $this->batch();
 
-        $this->assertThrows(fn () => $this->page()->call('openBatchEdit', $foreignBatch->id), ModelNotFoundException::class);
-        $this->assertThrows(fn () => $this->editing($mine)->set('editBatchRubricId', $foreignRubric->id)->call('saveBatch'), ModelNotFoundException::class);
+        $this->page()->call('openBatchEdit', $foreignBatch->id)->assertNotFound();
+        $this->editing($mine)->set('editBatchRubricId', $foreignRubric->id)->call('saveBatch')->assertNotFound();
     }
 
     #[Test]

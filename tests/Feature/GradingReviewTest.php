@@ -10,7 +10,6 @@ use App\Models\GradingBatch;
 use App\Models\GradingItem;
 use App\Models\SiteSetting;
 use App\Services\AiClient;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -426,13 +425,13 @@ class GradingReviewTest extends TestCase
 
         app()->instance('chatUser', $this->user);
 
-        $this->assertThrows(fn () => Livewire::test(BatchPage::class, ['batch' => $foreignBatch->id]), ModelNotFoundException::class);
+        Livewire::test(BatchPage::class, ['batch' => $foreignBatch->id])->assertNotFound();
 
         foreach (['openItem', 'regrade', 'gradeWithoutTranscript', 'deleteItem'] as $method) {
-            $this->assertThrows(fn () => $this->page()->call($method, $foreign->id), ModelNotFoundException::class);
+            $this->page()->call($method, $foreign->id)->assertNotFound();
         }
 
-        $this->assertThrows(fn () => $this->page()->call('renameStudent', $foreign->id, 'X'), ModelNotFoundException::class);
+        $this->page()->call('renameStudent', $foreign->id, 'X')->assertNotFound();
         $this->assertNotNull($foreign->fresh());
     }
 
@@ -441,7 +440,7 @@ class GradingReviewTest extends TestCase
     {
         $sibling = $this->item([], $this->makeBatch($this->user));
 
-        $this->assertThrows(fn () => $this->page()->call('openItem', $sibling->id), ModelNotFoundException::class);
+        $this->page()->call('openItem', $sibling->id)->assertNotFound();
     }
 
     #[Test]
@@ -828,6 +827,6 @@ class GradingReviewTest extends TestCase
         $other = ChatUser::create(['name' => 'Rina', 'pin' => Hash::make('654321')]);
         $foreign = $this->item(['type' => 'image', 'files' => [['path' => 'x', 'name' => 'x', 'mime' => 'image/png']]], $this->makeBatch($other));
 
-        $this->assertThrows(fn () => $this->page()->call('removeImage', $foreign->id, 0), ModelNotFoundException::class);
+        $this->page()->call('removeImage', $foreign->id, 0)->assertNotFound();
     }
 }

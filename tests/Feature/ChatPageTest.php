@@ -12,7 +12,6 @@ use App\Models\ChatUser;
 use App\Models\SiteSetting;
 use App\Services\AiClient;
 use App\Services\AttachmentExtractor;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
@@ -520,13 +519,9 @@ class ChatPageTest extends TestCase
         $this->chatPage($conversation->id)->call('editMessage', $m[3]->id, 'Ganti jawaban')->assertNotFound();
 
         $this->user = ChatUser::create(['name' => 'Rina', 'pin' => Hash::make('654321')]);
-        $this->expectException(ModelNotFoundException::class);
+        $this->chatPage()->call('editMessage', $m[0]->id, 'Bajak')->assertNotFound();
 
-        try {
-            $this->chatPage()->call('editMessage', $m[0]->id, 'Bajak');
-        } finally {
-            $this->assertSame(4, $conversation->messages()->count());
-        }
+        $this->assertSame(4, $conversation->messages()->count());
     }
 
     #[Test]
